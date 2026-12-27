@@ -23,7 +23,8 @@ export function searchAssets(companies, coins, text, limit = 8) {
   if (!s) return [];
   const stocks = searchCompanies(companies, s, limit).map(c => ({...c, type:c.etf ? 'etf' : 'stock', rank:c.ticker.toLowerCase() === s ? 0 : 2}));
   const exact = c => c.ticker.toLowerCase() === s || c.name.toLowerCase() === s;
-  const crypto = coins.filter(c => exact(c) || c.name.toLowerCase().startsWith(s)).map(c => ({...c, type:'crypto', rank:exact(c) ? 1 : 3}))
+  // Tokens that imitate a share are left out: they are easily mistaken for the real stock.
+  const crypto = coins.filter(c => !/xstock|tokeni[sz]ed/i.test(c.name)).filter(c => exact(c) || c.name.toLowerCase().startsWith(s)).map(c => ({...c, type:'crypto', rank:exact(c) ? 1 : 3}))
     .sort((a, b) => a.rank - b.rank).slice(0, 3);
   return [...stocks, ...crypto].sort((a, b) => a.rank - b.rank).slice(0, limit);
 }

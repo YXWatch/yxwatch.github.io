@@ -41,3 +41,8 @@ test('stocks are priced from quotes; own entries from the typed price', () => {
   assert.equal(periodChange(s.rows, 'year'), null);
   assert.equal(makeHolding({ticker:'A', buy:10, mode:'shares', amount:1, price:null}).price, null);
 });
+
+test('tokens imitating a share are not offered', () => {
+  const coins = [{id:'a', ticker:'NVDAX', name:'NVIDIA xStock'}, {id:'b', ticker:'NVDAB', name:'NVIDIA (bStocks Tokenized Stock)'}];
+  assert.deepEqual(searchAssets([{ticker:'NVDA', name:'NVIDIA CORP'}], coins, 'nvidia').map(a => a.ticker), ['NVDA']);
+});
