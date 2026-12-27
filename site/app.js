@@ -1,5 +1,4 @@
-import {getFollows, toggleFollow, getHoldings, saveHoldings, getPriceKey, setPriceKey, getQuotes, saveQuotes} from './store.js';
-import {fetchQuotes} from './quotes.js';
+import {getFollows, toggleFollow, getHoldings, saveHoldings} from './store.js';
 import {parseNumber, makeHolding, summarize, allocation, periodChange} from './portfolio.js';
 import {MAP} from './world.js';
 import {loadCoins, fetchLive} from './crypto.js';
@@ -9,7 +8,7 @@ import {searchCompanies, searchAssets} from './search.js';
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
 const results = document.querySelector('#results');
-let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, fx = null, coins = [], live = {}, addForm = null, quotes = getQuotes(), etfs = [];
+let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, fx = null, coins = [], live = {}, addForm = null, etfs = [];
 
 // All outside text goes in through textContent, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -186,44 +185,6 @@ function breakdown(rows) {
   ];
 }
 
-// Stock and ETF prices, at most 8 tickers a minute (the free plan's limit), kept for an hour.
-let quoting = false, quoteNote = null, quoteWait = 0;
-async function refreshQuotes(holdings) {
-  const key = getPriceKey();
-  const stale = [...new Set(holdings.filter(h => !h.kind).map(h => h.ticker))].filter(t => !(Date.now() - quotes[t]?.at < 3600000));
-  if (!key || !stale.length || quoting || Date.now() < quoteWait) return;
-  quoting = true;
-  const batch = stale.slice(0, 8), again = () => { quoteWait = Date.now() + 61000; setTimeout(() => location.hash === '#/portfolio' && render(), 61500); };
-  try {
-    const got = await fetchQuotes(batch, key);
-    for (const t of batch) quotes[t] = {...got[t], at:Date.now()};
-    saveQuotes(quotes);
-    quoteNote = stale.length > 8 ? 'The free plan allows 8 prices a minute. The rest follow shortly.' : null;
-    if (stale.length > 8) again();
-  } catch (e) {
-    if (e.message === '401' || e.message === '403') { quoteNote = 'Twelve Data did not accept the key. Remove it and paste it again.'; quoteWait = Infinity; }
-    else { quoteNote = 'Prices could not be loaded. Trying again in a minute.'; again(); }
-  }
-  quoting = false;
-  if (location.hash === '#/portfolio') render();
-}
-
-function keyCard() {
-  const save = key => { setPriceKey(key); quotes = getQuotes(); quoteNote = null; quoteWait = 0; render(); };
-  if (getPriceKey()) {
-    const remove = el('button', {type:'button', textContent:'Remove key'});
-    remove.onclick = () => save(null);
-    return el('div', {className:'card key'}, el('span', {className:'meta', textContent:'Stock prices load with your Twelve Data key, saved in this browser.'}), remove);
-  }
-  const input = el('input', {type:'password', autocomplete:'off', placeholder:'Paste your key', ariaLabel:'Twelve Data key'});
-  const form = el('form', {className:'card'},
-    el('strong', {textContent:'Turn on stock and ETF prices'}),
-    el('p', {className:'help'}, 'Create a free account at ', link('https://twelvedata.com/register', 'twelvedata.com'), ' (no card needed), copy your API key and paste it here. It stays in this browser.'),
-    el('div', {className:'pair'}, input, el('button', {type:'submit', textContent:'Save'})));
-  form.onsubmit = e => { e.preventDefault(); const k = input.value.trim(); if (k) save(k); };
-  return form;
-}
-
 // The add form: search first; the other fields appear once something is picked.
 function buildForm() {
   const select = (name, options, value) => {
@@ -258,7 +219,7 @@ function buildForm() {
   const choose = a => {
     picked = a;
     input.value = a.type === 'own' ? a.name : `${a.ticker} · ${a.name}`;
-    chosen.textContent = a.type === 'own' ? 'Not on the US list, so you enter its current price in your portfolio.' : TYPES[a.type];
+    chosen.textContent = a.type === 'own' ? 'Not on the US list.' : TYPES[a.type];
     countryRow.hidden = a.type !== 'own';
     rest.hidden = false;
     error.textContent = '';
@@ -313,15 +274,14 @@ function portfolio() {
     const fund = etfs.find(e => e.ticker === h.ticker);
     return {...h, etf:!!fund, countries:fund?.countries, country:companies.find(c => c.ticker === h.ticker)?.country};
   });
-  const s = summarize(enriched, {fx:fx?.usdPerEur, live, quotes});
+  const s = summarize(enriched, {fx:fx?.usdPerEur, live});
   refreshHeld(holdings);
-  refreshQuotes(holdings);
   addForm ??= buildForm();
 
   const row = (r, i) => {
     const cur = r.currency ?? 'USD';
     let priceBox;
-    if (r.kind === 'own') {
+    if (r.kind !== 'crypto') {
       priceBox = el('input', {inputMode:'decimal', value:r.price ?? '', placeholder:`Price now (${cur})`, ariaLabel:`Price now for ${r.ticker} in ${cur}`});
       priceBox.onchange = () => {
         const p = priceBox.value.trim() ? parseNumber(priceBox.value) : null;
@@ -330,8 +290,7 @@ function portfolio() {
         render();
       };
     } else {
-      const waiting = r.kind === 'crypto' ? 'Loading price…' : !getPriceKey() ? 'No price key yet' : r.quote?.at ? 'No price available' : 'Loading price…';
-      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? `Now ${money(r.quote.price)}` : waiting});
+      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? `Now ${money(r.quote.price)}` : 'Loading price…'});
     }
     const remove = el('button', {type:'button', textContent:'Remove'});
     remove.onclick = () => { saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
@@ -357,22 +316,19 @@ function portfolio() {
     s.percent === null ? null : el('p', {className:'total'}, `${money(s.value)} `, signed(s.gain, s.percent)),
     s.percent === null ? null : el('p', {className:'meta', textContent:`Change since you bought. Totals are in USD${enriched.some(h => h.currency === 'EUR') && fx ? `, with 1 € = $${fx.usdPerEur} (ECB, ${fx.date})` : ''}.`}),
     periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:label}), signed(p.gain, p.percent)))) : null,
-    periods.length ? el('p', {className:'meta', textContent:'Past periods show how what you hold now moved, even if you bought it later. They use US dollar prices.'}) : null,
+    periods.length ? el('p', {className:'meta', textContent:'Past periods cover crypto only, using US dollar prices. They show how what you hold now moved, even if you bought it later.'}) : null,
     s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:`Total leaves out ${s.unpriced} without a price.`}) : null,
     coinError ? el('p', {className:'error', textContent:'Crypto prices could not be loaded. Wait a minute and reload.'}) : null,
-    quoteNote ? el('p', {className:'error', textContent:quoteNote}) : null,
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:'Nothing here yet. Add your first holding below.'}),
     ...breakdown(s.rows),
     el('h2', {textContent:'Add a holding'}), addForm,
-    el('h2', {textContent:'Stock prices'}), keyCard(),
-    el('p', {className:'meta', textContent:'Your holdings stay in this browser. Stock prices are daily prices, not for trading.'})
+    el('p', {className:'meta', textContent:'Crypto prices load by themselves. For stocks and ETFs, type the current price next to the holding. Your holdings stay in this browser.'})
   ];
 }
 
 const privacy = () => [el('h1', {textContent:'Privacy'}),
   el('p', {textContent:'YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.' }),
   el('p', {textContent:'When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.'}),
-  el('p', {textContent:'If you add a Twelve Data key, your browser sends it and the tickers you hold to Twelve Data to get prices. The key is stored only in this browser.'}),
   el('p', {textContent:'The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.'})];
 
 let turn = 0;
@@ -399,6 +355,9 @@ q.addEventListener('input', () => {
 });
 q.addEventListener('keydown', e => { if (e.key === 'Enter') results.querySelector('a')?.click(); });
 addEventListener('hashchange', () => { results.hidden = true; q.value = ''; render(); });
+
+// Delete any price key and prices saved by an earlier version.
+try { localStorage.removeItem('yx.pricekey'); localStorage.removeItem('yx.quotes'); } catch {}
 
 try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);

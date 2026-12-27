@@ -9,17 +9,17 @@ export function parseNumber(text) {
 
 // price is in the holding's own currency. Crypto is priced live, so no price is stored for it.
 export function makeHolding({mode, amount, price, ...rest}) {
-  return {...rest, shares:mode === 'money' ? amount / rest.buy : amount, price:rest.kind === 'own' ? price : null};
+  return {...rest, shares:mode === 'money' ? amount / rest.buy : amount, price:rest.kind === 'crypto' ? null : price};
 }
 
 const percent = (gain, cost) => cost ? gain / cost * 100 : null;
 
-// fx: US dollars per euro. live: {coin id: quote}. quotes: {ticker: quote}. Quote prices are in USD.
-export function summarize(holdings, {fx = null, live = {}, quotes = {}} = {}) {
+// fx: US dollars per euro. live: {coin id: quote in USD}. Other prices are typed in, in the holding's currency.
+export function summarize(holdings, {fx = null, live = {}} = {}) {
   const rows = holdings.map(h => {
     const rate = h.currency === 'EUR' ? fx : 1;
-    const quote = h.kind === 'crypto' ? live[h.id] : h.kind === 'own' ? null : quotes[h.ticker];
-    const price = h.kind === 'own' ? (h.price && rate ? h.price * rate : null) : quote?.price ?? null;
+    const quote = h.kind === 'crypto' ? live[h.id] : null;
+    const price = h.kind === 'crypto' ? quote?.price ?? null : h.price && rate ? h.price * rate : null;
     const cost = rate ? h.buy * h.shares * rate : null;
     const value = price && cost !== null ? price * h.shares : null;
     const gain = value === null ? null : value - cost;
