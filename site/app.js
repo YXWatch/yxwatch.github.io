@@ -1,4 +1,5 @@
-import {getFollows, toggleFollow} from './store.js';
+import {getFollows, toggleFollow, getHoldings, saveHoldings} from './store.js';
+import {parseNumber, makeHolding, summarize} from './portfolio.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
@@ -76,8 +77,61 @@ async function following() {
   ];
 }
 
+const usd = n => n.toLocaleString('en-US', {style:'currency', currency:'USD'});
+const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${usd(Math.abs(gain))} (${Math.abs(pct).toFixed(1)}%)`});
+
+function portfolio() {
+  const holdings = getHoldings();
+  const s = summarize(holdings);
+  const field = (label, props) => el('label', {}, label, el('input', {autocomplete:'off', ...props}));
+  const stockIn = field('Stock (ticker)', {name:'ticker', placeholder:'AAPL', required:true});
+  const buy = field('Buy price per share (USD)', {name:'buy', inputMode:'decimal', required:true});
+  const mode = el('select', {name:'mode'}, el('option', {value:'shares', textContent:'Number of shares'}), el('option', {value:'value', textContent:'Value today (USD)'}));
+  const amount = field('How much you hold', {name:'amount', inputMode:'decimal', required:true});
+  const price = field('Price now (USD, optional)', {name:'price', inputMode:'decimal'});
+  const error = el('p', {className:'error', role:'alert'});
+  const form = el('form', {className:'add'}, stockIn, buy, el('label', {}, 'Amount as', mode), amount, price,
+    el('button', {type:'submit', textContent:'Add'}), error);
+  form.onsubmit = e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    const ticker = d.ticker.trim().toUpperCase().replace('.', '-');
+    const b = parseNumber(d.buy), a = parseNumber(d.amount), p = d.price.trim() ? parseNumber(d.price) : null;
+    if (!companies.some(c => c.ticker === ticker)) return error.textContent = 'Unknown ticker. Use the search at the top to find it.';
+    if (!b || !a || (d.price.trim() && !p)) return error.textContent = 'Enter positive numbers without thousands separators, for example 1000 or 12,50.';
+    const h = makeHolding({ticker, buy:b, mode:d.mode, amount:a, price:p});
+    if (!h) return error.textContent = 'To enter a value, also enter the price now.';
+    saveHoldings([...holdings, h]);
+    render();
+  };
+  const row = (r, i) => {
+    const now = el('input', {inputMode:'decimal', value:r.price ?? '', placeholder:'Price now', ariaLabel:`Price now for ${r.ticker}`});
+    now.onchange = () => {
+      const p = now.value.trim() ? parseNumber(now.value) : null;
+      if (now.value.trim() && !p) return now.setAttribute('aria-invalid', true);
+      saveHoldings(holdings.map((h, j) => j === i ? {...h, price:p} : h));
+      render();
+    };
+    const remove = el('button', {type:'button', textContent:'Remove'});
+    remove.onclick = () => { saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
+    return el('li', {className:'holding'},
+      el('div', {}, el('a', {className:'tag', href:`#/stock/${r.ticker}`, textContent:r.ticker}),
+        el('div', {className:'meta', textContent:`${+r.shares.toFixed(4)} ${+r.shares.toFixed(4) === 1 ? 'share' : 'shares'}, bought at ${usd(r.buy)}`})),
+      el('div', {}, r.value === null ? el('span', {className:'meta', textContent:'Add the price now'}) : el('div', {}, `${usd(r.value)} `, signed(r.gain, r.percent))),
+      now, remove);
+  };
+  return [
+    el('h1', {textContent:'Portfolio'}),
+    s.percent === null ? null : el('p', {className:'total'}, `${usd(s.value)} `, signed(s.gain, s.percent)),
+    s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:`Total leaves out ${s.unpriced} without a price.`}) : null,
+    s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:'Nothing here yet. Add your first holding below.'}),
+    el('h2', {textContent:'Add a holding'}), form,
+    el('p', {className:'meta', textContent:'Prices do not update by themselves: you type them in. Everything stays in this browser.'})
+  ];
+}
+
 const privacy = () => [el('h1', {textContent:'Privacy'}),
-  el('p', {textContent:'YXMARKETS has no accounts and sets no cookies. Your followed stocks are saved in this browser only.'}),
+  el('p', {textContent:'YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.'}),
   el('p', {textContent:'The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.'})];
 
 let turn = 0;
@@ -85,7 +139,7 @@ async function render() {
   const mine = ++turn;
   const [, page = '', arg = ''] = location.hash.split('/');
   const nodes = page === 'stock' ? await stock(decodeURIComponent(arg)) : page === 'following' ? await following()
-    : page === 'privacy' ? privacy()
+    : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
     : [el('h1', {textContent:'Market news'}), news.updated ? el('p', {className:'meta', textContent:`Updated ${when(news.updated)}`}) : null,
        newsList(news.items, 'No market headlines right now.'),
        el('h2', {textContent:'Latest company filings'}),

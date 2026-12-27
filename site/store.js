@@ -15,3 +15,20 @@ export function toggleFollow(ticker) {
   catch { memory = next; }
   return next;
 }
+
+let held = null; // used when the browser blocks storage
+const positive = n => typeof n === 'number' && n > 0;
+const valid = h => h && typeof h.ticker === 'string' && positive(h.buy) && positive(h.shares) && (h.price === null || positive(h.price));
+
+export function getHoldings() {
+  if (held) return held.map(h => ({...h}));
+  try {
+    const v = JSON.parse(localStorage.getItem('yx.holdings'));
+    return Array.isArray(v) ? v.filter(valid) : [];
+  } catch { return []; }
+}
+
+export function saveHoldings(list) {
+  try { localStorage.setItem('yx.holdings', JSON.stringify(list)); held = null; }
+  catch { held = list; }
+}

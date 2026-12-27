@@ -1,4 +1,4 @@
-# YXMARKETS
+# YXWatch
 Free stock news and follows. Not financial advice.
 
 ## Put it online (free, needs a GitHub account)

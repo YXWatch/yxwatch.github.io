@@ -1,1 +1,1 @@
-{"name":"yxmarkets","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs","update":"node scripts/update.mjs"}}
+{"name":"yxwatch","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs","update":"node scripts/update.mjs"}}

@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function run({fetchImpl = fetch, outDir, contact, previousBase, limit = 500, wait = sleep, now = new Date()}) {
   if (!contact) throw new Error('Set SEC_CONTACT to a contact email (the SEC requires it).');
   const failed = [];
-  const headers = {'User-Agent':`YXMARKETS ${contact}`};
+  const headers = {'User-Agent':`YXWatch ${contact}`};
   const get = async (url, opts = {}) => {
     try {
       const res = await fetchImpl(url, {...opts, signal:AbortSignal.timeout(30000)});
