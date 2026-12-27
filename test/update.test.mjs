@@ -18,7 +18,7 @@ test('writes companies, tagged news and filings', async () => {
   const outDir = await dir();
   const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? ok(news) : ok(filings);
   const r = await run({...base,fetchImpl,outDir,now:new Date('2026-12-27T12:00:00Z')});
-  assert.deepEqual(r, {news:1,filings:1,failed:[]});
+  assert.deepEqual(r, {news:1,filings:1,results:0,failed:[]});
   assert.deepEqual((await read(outDir,'news.json')).items[0].tickers, ['AAPL']);
   assert.equal((await read(outDir,'filings/AAPL.json')).items[0].form, '8-K');
   assert.equal((await read(outDir,'companies.json'))[0].hasFilings, true);
@@ -45,7 +45,7 @@ test('retries a rate-limited news search', async () => {
   const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? (++calls < 3 ? bad : ok(news)) : ok(filings);
   const r = await run({...base,fetchImpl,outDir:await dir(),now:new Date('2026-12-27T12:00:00Z')});
   assert.equal(calls, 3);
-  assert.deepEqual(r, {news:1,filings:1,failed:[]});
+  assert.deepEqual(r, {news:1,filings:1,results:0,failed:[]});
 });
 
 test('adds new headlines to recent ones and drops old ones', async () => {
@@ -65,4 +65,16 @@ test('writes a feed of recent filings across companies', async () => {
   assert.deepEqual((await read(outDir,'latest.json')).items.map(x=>[x.ticker,x.form]), [['AAPL','8-K']]);
   await run({...base,fetchImpl,outDir,now:new Date('2027-03-01T12:00:00Z')});
   assert.deepEqual((await read(outDir,'latest.json')).items, []);
+});
+
+test('writes company results and keeps earlier ones when SEC frames fail', async () => {
+  const outDir = await dir();
+  const frame = url => ok({data:[{cik:1, val:url.includes('CY2026') ? 120 : 100, end:url.includes('CY2026') ? '2026-09-30' : '2025-09-30'}]});
+  const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('/frames/') ? (u.includes('Q3') ? frame(u) : bad) : u.includes('gdelt') ? ok(news) : ok(filings);
+  await run({...base,fetchImpl,outDir,now:new Date('2026-12-27T12:00:00Z')});
+  const saved = await read(outDir,'results.json');
+  assert.deepEqual(saved['1'], {end:'2026-09-30', sales:[120,100], profit:[120,100]});
+  const down = async u => u.startsWith('https://site.test/') ? (u.endsWith('results.json') ? ok(saved) : bad) : u.includes('company_tickers') ? ok(companies) : bad;
+  await run({...base,fetchImpl:down,outDir,previousBase:'https://site.test/data',now:new Date('2026-12-27T12:00:00Z')});
+  assert.deepEqual(await read(outDir,'results.json'), saved);
 });

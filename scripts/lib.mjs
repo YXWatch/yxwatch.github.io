@@ -67,7 +67,7 @@ const TIPS = [
   /\b(is|are) (a )?(screaming )?buys?\b/i, /\b(time|too late) to (buy|sell)\b/i, /^prediction\b/i,
   /\b(could|will) be worth\b/i, /\bif you (buy|bought|invest)/i, /\b(turned|invested today).*\$|\$[\d,]+ invested\b/i,
   /\b\d+ .*(dividend|growth|value|top|monster|best|ai)\b.*\bstocks?\b/i, /\b(top|best|monster|value|millionaire[- ]maker) .*stocks?\b/i,
-  /\bstocks? (is|are) likely to\b/i, /\bshare tips\b/i, /\bdividend (stocks?|kings?)\b/i, /\bstocks? .*(historically )?cheap\b/i,
+  /\bstocks? (is|are) likely to\b/i, /\bshare tips\b/i, /\bstock\b.*what to expect\b/i, /\bdividend (stocks?|kings?)\b/i, /\bstocks? .*(historically )?cheap\b/i,
 ];
 
 export const isMarketNews = a => !TIPS.some(r => r.test(a.title)) && (a.tickers.length > 0 || MARKET.test(a.title));

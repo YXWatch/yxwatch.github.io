@@ -2,6 +2,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews} from './lib.mjs';
+import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
 const QUERY = '("stock market" OR "Wall Street" OR "stock price" OR "quarterly earnings" OR "shares rose" OR "shares fell")';
@@ -71,11 +72,23 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   recent.sort((a, b) => b.date.localeCompare(a.date));
   await save('latest.json', {items:recent.slice(0, 60)});
   await save('companies.json', companies);
-  return {news:items.length, filings, failed};
+
+  const q = quarters(now), frames = {};
+  for (const tag of [...SALES, PROFIT]) for (const quarter of q.all) {
+    await wait(150);
+    const json = await get(`https://data.sec.gov/api/xbrl/frames/us-gaap/${tag}/USD/${quarter}.json`, {headers});
+    if (json) frames[`${tag}/${quarter}`] = json.data;
+  }
+  // Keep the earlier figures where a request failed this time.
+  const results = (await previous('results.json')) ?? {};
+  for (const [cik, r] of Object.entries(buildResults(frames, q, new Set(companies.map(c => Number(c.cik))))))
+    if (!results[cik] || r.end >= results[cik].end) results[cik] = r;
+  await save('results.json', results);
+  return {news:items.length, filings, results:Object.keys(results).length, failed};
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const r = await run({outDir:'site/data', contact:process.env.SEC_CONTACT, previousBase:process.env.PREVIOUS_BASE});
-  console.log(`news ${r.news}, filings ${r.filings}, failed ${r.failed.length}`);
+  console.log(`news ${r.news}, filings ${r.filings}, results ${r.results}, failed ${r.failed.length}`);
   r.failed.slice(0, 10).forEach(f => console.log(f));
 }

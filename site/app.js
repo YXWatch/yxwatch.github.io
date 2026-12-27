@@ -1,10 +1,12 @@
 import {getFollows, toggleFollow, getHoldings, saveHoldings} from './store.js';
 import {parseNumber, makeHolding, summarize} from './portfolio.js';
+import {describe} from './results.js';
+import {searchCompanies} from './search.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
 const results = document.querySelector('#results');
-let companies = [], news = {items:[]}, latest = {items:[]};
+let companies = [], news = {items:[]}, latest = {items:[]}, figures = {};
 
 // All outside text goes in through textContent, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -48,6 +50,43 @@ function chart(ticker) {
   return box;
 }
 
+const resultsOf = c => figures[Number(c?.cik)];
+const day = d => new Date(d).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'});
+
+function resultsCard(c) {
+  const r = resultsOf(c), lines = describe(r);
+  return el('div', {className:'card'},
+    ...(lines.length ? lines.map(t => el('div', {textContent:t})) : [el('div', {className:'empty', textContent:'Not enough data for this company.'})]),
+    lines.length ? el('div', {className:'meta', textContent:`Quarter ended ${day(r.end)}, from SEC filings. This is how the business did, not where the price is going.`}) : null);
+}
+
+// A text field that suggests companies while you type a name or ticker.
+function stockPicker() {
+  const input = el('input', {name:'stock', autocomplete:'off', placeholder:'Type a name, e.g. Nvidia', required:true,
+    role:'combobox', ariaExpanded:'false', ariaAutoComplete:'list'});
+  const list = el('ul', {className:'suggest', role:'listbox', hidden:true});
+  let hits = [], active = 0, picked = null;
+  const close = () => { list.hidden = true; input.ariaExpanded = 'false'; };
+  const choose = c => { picked = c; input.value = `${c.ticker} · ${c.name}`; close(); };
+  const paint = () => {
+    list.replaceChildren(...hits.map((c, i) => el('li', {role:'option', ariaSelected:String(i === active),
+      textContent:`${c.ticker} · ${c.name}`, onpointerdown:e => e.preventDefault(), onclick:() => choose(c)})));
+    list.hidden = !hits.length;
+    input.ariaExpanded = String(!!hits.length);
+  };
+  input.oninput = () => { picked = null; active = 0; hits = searchCompanies(companies, input.value); paint(); };
+  input.onblur = close;
+  input.onkeydown = e => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; paint(); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(hits[active]); }
+    else if (e.key === 'Escape') close();
+  };
+  // Without a pick, only an exact ticker counts: guessing from a name could save the wrong stock.
+  const value = () => picked ?? companies.find(c => c.ticker === input.value.trim().toUpperCase().replace('.', '-'));
+  return {node:el('div', {className:'picker'}, el('label', {}, 'Stock', input), list), value};
+}
+
 async function stock(ticker) {
   const c = companies.find(x => x.ticker === ticker);
   if (!c) return [el('p', {textContent:'Stock not found. Try the search.'})];
@@ -56,6 +95,7 @@ async function stock(ticker) {
   return [
     el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), followButton(c.ticker)),
     chart(c.ticker),
+    el('h2', {textContent:'How the business is doing'}), resultsCard(c),
     el('h2', {textContent:'News'}), newsList(news.items.filter(a => a.tickers.includes(c.ticker)), 'No headlines for this stock in the last update.'),
     el('h2', {textContent:'Company filings'}),
     filings ? filingList(filings) : el('p', {}, link(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}`, 'See filings on SEC EDGAR'))
@@ -84,20 +124,20 @@ function portfolio() {
   const holdings = getHoldings();
   const s = summarize(holdings);
   const field = (label, props) => el('label', {}, label, el('input', {autocomplete:'off', ...props}));
-  const stockIn = field('Stock (ticker)', {name:'ticker', placeholder:'AAPL', required:true});
+  const picker = stockPicker();
   const buy = field('Buy price per share (USD)', {name:'buy', inputMode:'decimal', required:true});
   const mode = el('select', {name:'mode'}, el('option', {value:'shares', textContent:'Number of shares'}), el('option', {value:'value', textContent:'Value today (USD)'}));
   const amount = field('How much you hold', {name:'amount', inputMode:'decimal', required:true});
   const price = field('Price now (USD, optional)', {name:'price', inputMode:'decimal'});
   const error = el('p', {className:'error', role:'alert'});
-  const form = el('form', {className:'add'}, stockIn, buy, el('label', {}, 'Amount as', mode), amount, price,
+  const form = el('form', {className:'add'}, picker.node, buy, el('label', {}, 'Amount as', mode), amount, price,
     el('button', {type:'submit', textContent:'Add'}), error);
   form.onsubmit = e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(form));
-    const ticker = d.ticker.trim().toUpperCase().replace('.', '-');
+    const ticker = picker.value()?.ticker;
     const b = parseNumber(d.buy), a = parseNumber(d.amount), p = d.price.trim() ? parseNumber(d.price) : null;
-    if (!companies.some(c => c.ticker === ticker)) return error.textContent = 'Unknown ticker. Use the search at the top to find it.';
+    if (!ticker) return error.textContent = 'Pick a stock from the list that appears while you type.';
     if (!b || !a || (d.price.trim() && !p)) return error.textContent = 'Enter positive numbers without thousands separators, for example 1000 or 12,50.';
     const h = makeHolding({ticker, buy:b, mode:d.mode, amount:a, price:p});
     if (!h) return error.textContent = 'To enter a value, also enter the price now.';
@@ -114,11 +154,16 @@ function portfolio() {
     };
     const remove = el('button', {type:'button', textContent:'Remove'});
     remove.onclick = () => { saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
+    const c = companies.find(x => x.ticker === r.ticker);
+    const headline = news.items.find(n => n.tickers.includes(r.ticker));
+    const about = el('div', {className:'about meta'},
+      el('span', {textContent:describe(resultsOf(c)).join(' · ') || 'No company results available.'}),
+      headline ? link(headline.url, `News: ${headline.title}`) : null);
     return el('li', {className:'holding'},
-      el('div', {}, el('a', {className:'tag', href:`#/stock/${r.ticker}`, textContent:r.ticker}),
+      el('div', {}, el('a', {className:'tag', href:`#/stock/${r.ticker}`, textContent:r.ticker}), ` ${c?.name ?? ''}`,
         el('div', {className:'meta', textContent:`${+r.shares.toFixed(4)} ${+r.shares.toFixed(4) === 1 ? 'share' : 'shares'}, bought at ${usd(r.buy)}`})),
       el('div', {}, r.value === null ? el('span', {className:'meta', textContent:'Add the price now'}) : el('div', {}, `${usd(r.value)} `, signed(r.gain, r.percent))),
-      now, remove);
+      now, remove, about);
   };
   return [
     el('h1', {textContent:'Portfolio'}),
@@ -150,9 +195,7 @@ async function render() {
 }
 
 q.addEventListener('input', () => {
-  const s = q.value.trim().toLowerCase();
-  const hits = s ? [...companies.filter(c => c.ticker.toLowerCase().startsWith(s)),
-    ...companies.filter(c => !c.ticker.toLowerCase().startsWith(s) && c.name.toLowerCase().includes(s))].slice(0, 8) : [];
+  const hits = searchCompanies(companies, q.value);
   results.replaceChildren(...hits.map(c => el('li', {}, el('a', {href:`#/stock/${c.ticker}`, textContent:`${c.ticker}  ${c.name}`}))));
   results.hidden = !hits.length;
 });
@@ -162,6 +205,7 @@ addEventListener('hashchange', () => { results.hidden = true; q.value = ''; rend
 try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);
   latest = await json('data/latest.json').catch(() => latest);
+  figures = await json('data/results.json').catch(() => figures);
   render();
 } catch {
   view.textContent = 'News could not be loaded. Please try again in a few minutes.';
