@@ -34,3 +34,22 @@ export function saveHoldings(list) {
   try { localStorage.setItem('yx.holdings', JSON.stringify(list)); held = null; }
   catch { held = list; }
 }
+
+// The visitor's own Twelve Data key, and the prices it fetched. Both stay in this browser.
+let sessionKey = null;
+export function getPriceKey() {
+  try { return localStorage.getItem('yx.pricekey') ?? sessionKey; } catch { return sessionKey; }
+}
+export function setPriceKey(key) {
+  sessionKey = key || null;
+  try {
+    if (key) localStorage.setItem('yx.pricekey', key);
+    else { localStorage.removeItem('yx.pricekey'); localStorage.removeItem('yx.quotes'); }
+  } catch { /* kept for this visit only */ }
+}
+export function getQuotes() {
+  try { return JSON.parse(localStorage.getItem('yx.quotes')) ?? {}; } catch { return {}; }
+}
+export function saveQuotes(q) {
+  try { localStorage.setItem('yx.quotes', JSON.stringify(q)); } catch { /* kept in memory by the caller */ }
+}

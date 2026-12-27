@@ -1,14 +1,15 @@
-import {getFollows, toggleFollow, getHoldings, saveHoldings} from './store.js';
-import {parseNumber, makeHolding, summarize, allocation} from './portfolio.js';
+import {getFollows, toggleFollow, getHoldings, saveHoldings, getPriceKey, setPriceKey, getQuotes, saveQuotes} from './store.js';
+import {fetchQuotes} from './quotes.js';
+import {parseNumber, makeHolding, summarize, allocation, periodChange} from './portfolio.js';
 import {MAP} from './world.js';
-import {loadCoins, searchCoins, fetchLive} from './crypto.js';
+import {loadCoins, fetchLive} from './crypto.js';
 import {describe} from './results.js';
-import {searchCompanies} from './search.js';
+import {searchCompanies, searchAssets} from './search.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
 const results = document.querySelector('#results');
-let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, fx = null, coins = [], live = {}, addKind = 'stock', etfs = [];
+let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, fx = null, coins = [], live = {}, addForm = null, quotes = getQuotes(), etfs = [];
 
 // All outside text goes in through textContent, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -60,33 +61,6 @@ function resultsCard(c) {
   return el('div', {className:'card'},
     ...(lines.length ? lines.map(t => el('div', {textContent:t})) : [el('div', {className:'empty', textContent:'Not enough data for this company.'})]),
     lines.length ? el('div', {className:'meta', textContent:`Quarter ended ${day(r.end)}, from SEC filings. This is how the business did, not where the price is going.`}) : null);
-}
-
-// A text field that suggests companies while you type a name or ticker.
-function assetPicker({label, placeholder, search, label_of, exact}) {
-  const input = el('input', {name:'stock', autocomplete:'off', placeholder, required:true,
-    role:'combobox', ariaExpanded:'false', ariaAutoComplete:'list'});
-  const list = el('ul', {className:'suggest', role:'listbox', hidden:true});
-  let hits = [], active = 0, picked = null;
-  const close = () => { list.hidden = true; input.ariaExpanded = 'false'; };
-  const choose = c => { picked = c; input.value = label_of(c); close(); };
-  const paint = () => {
-    list.replaceChildren(...hits.map((c, i) => el('li', {role:'option', ariaSelected:String(i === active),
-      textContent:label_of(c), onpointerdown:e => e.preventDefault(), onclick:() => choose(c)})));
-    list.hidden = !hits.length;
-    input.ariaExpanded = String(!!hits.length);
-  };
-  input.oninput = () => { picked = null; active = 0; hits = search(input.value); paint(); };
-  input.onblur = close;
-  input.onkeydown = e => {
-    if (list.hidden) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; paint(); }
-    else if (e.key === 'Enter') { e.preventDefault(); choose(hits[active]); }
-    else if (e.key === 'Escape') close();
-  };
-  // Without a pick, only an exact ticker counts: guessing from a name could save the wrong stock.
-  const value = () => picked ?? exact(input.value.trim().toUpperCase());
-  return {node:el('div', {className:'picker'}, el('label', {}, label, input), list), value};
 }
 
 async function stock(ticker) {
@@ -144,6 +118,8 @@ async function following() {
     el('h2', {textContent:'Latest filings'}), filingList(recent.flat().sort((a, b) => b.date.localeCompare(a.date)))
   ];
 }
+
+const TYPES = {stock:'US-listed stock', etf:'US-listed ETF', crypto:'Crypto', own:'Added by you'};
 
 const usd = n => n.toLocaleString('en-US', {style:'currency', currency:'USD'});
 const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${usd(Math.abs(gain))} (${Math.abs(pct).toFixed(1)}%)`});
@@ -210,6 +186,126 @@ function breakdown(rows) {
   ];
 }
 
+// Stock and ETF prices, at most 8 tickers a minute (the free plan's limit), kept for an hour.
+let quoting = false, quoteNote = null, quoteWait = 0;
+async function refreshQuotes(holdings) {
+  const key = getPriceKey();
+  const stale = [...new Set(holdings.filter(h => !h.kind).map(h => h.ticker))].filter(t => !(Date.now() - quotes[t]?.at < 3600000));
+  if (!key || !stale.length || quoting || Date.now() < quoteWait) return;
+  quoting = true;
+  const batch = stale.slice(0, 8), again = () => { quoteWait = Date.now() + 61000; setTimeout(() => location.hash === '#/portfolio' && render(), 61500); };
+  try {
+    const got = await fetchQuotes(batch, key);
+    for (const t of batch) quotes[t] = {...got[t], at:Date.now()};
+    saveQuotes(quotes);
+    quoteNote = stale.length > 8 ? 'The free plan allows 8 prices a minute. The rest follow shortly.' : null;
+    if (stale.length > 8) again();
+  } catch (e) {
+    if (e.message === '401' || e.message === '403') { quoteNote = 'Twelve Data did not accept the key. Remove it and paste it again.'; quoteWait = Infinity; }
+    else { quoteNote = 'Prices could not be loaded. Trying again in a minute.'; again(); }
+  }
+  quoting = false;
+  if (location.hash === '#/portfolio') render();
+}
+
+function keyCard() {
+  const save = key => { setPriceKey(key); quotes = getQuotes(); quoteNote = null; quoteWait = 0; render(); };
+  if (getPriceKey()) {
+    const remove = el('button', {type:'button', textContent:'Remove key'});
+    remove.onclick = () => save(null);
+    return el('div', {className:'card key'}, el('span', {className:'meta', textContent:'Stock prices load with your Twelve Data key, saved in this browser.'}), remove);
+  }
+  const input = el('input', {type:'password', autocomplete:'off', placeholder:'Paste your key', ariaLabel:'Twelve Data key'});
+  const form = el('form', {className:'card'},
+    el('strong', {textContent:'Turn on stock and ETF prices'}),
+    el('p', {className:'help'}, 'Create a free account at ', link('https://twelvedata.com/register', 'twelvedata.com'), ' (no card needed), copy your API key and paste it here. It stays in this browser.'),
+    el('div', {className:'pair'}, input, el('button', {type:'submit', textContent:'Save'})));
+  form.onsubmit = e => { e.preventDefault(); const k = input.value.trim(); if (k) save(k); };
+  return form;
+}
+
+// The add form: search first; the other fields appear once something is picked.
+function buildForm() {
+  const select = (name, options, value) => {
+    const node = el('select', {name}, ...options.map(([v, t]) => el('option', {value:v, textContent:t})));
+    if (value) node.value = value;
+    return node;
+  };
+  const labelled = (text, node) => el('label', {}, el('span', {textContent:text}), node);
+  const input = el('input', {name:'asset', autocomplete:'off', placeholder:'Name or ticker, e.g. Nvidia', role:'combobox', ariaExpanded:'false', ariaAutoComplete:'list'});
+  const list = el('ul', {className:'suggest', role:'listbox', hidden:true});
+  const chosen = el('div', {className:'meta'});
+  const country = select('country', Object.keys(MAP).sort().map(n => [n, n]), 'Germany');
+  const countryRow = labelled('Country', country);
+  const mode = select('mode', [['shares', 'How many I bought'], ['money', 'How much money I put in']]);
+  const amount = el('input', {name:'amount', inputMode:'decimal', autocomplete:'off'});
+  const currency = select('currency', [['EUR', 'EUR (€)'], ['USD', 'USD ($)']], 'EUR');
+  const amountLabel = el('span'), buyLabel = el('span');
+  const buy = el('input', {name:'buy', inputMode:'decimal', autocomplete:'off'});
+  const error = el('p', {className:'error', role:'alert'});
+  const rest = el('div', {className:'steps', hidden:true}, countryRow, labelled('What do you know?', mode),
+    el('div', {className:'pair'}, el('label', {}, amountLabel, amount), labelled('Currency', currency)),
+    el('label', {}, buyLabel, buy), el('button', {type:'submit', textContent:'Add to portfolio'}), error);
+
+  let picked = null, hits = [], active = 0;
+  const words = () => {
+    const unit = picked?.type === 'crypto' ? 'coins' : 'shares';
+    amountLabel.textContent = mode.value === 'money' ? 'Money put in' : `Number of ${unit}`;
+    buyLabel.textContent = `Price per ${unit.slice(0, -1)} when you bought (${currency.value})`;
+  };
+  mode.onchange = currency.onchange = words;
+  const close = () => { list.hidden = true; input.ariaExpanded = 'false'; };
+  const choose = a => {
+    picked = a;
+    input.value = a.type === 'own' ? a.name : `${a.ticker} · ${a.name}`;
+    chosen.textContent = a.type === 'own' ? 'Not on the US list, so you enter its current price in your portfolio.' : TYPES[a.type];
+    countryRow.hidden = a.type !== 'own';
+    rest.hidden = false;
+    error.textContent = '';
+    words(); close();
+  };
+  const paint = () => {
+    list.replaceChildren(...hits.map((a, i) => el('li', {role:'option', ariaSelected:String(i === active), onpointerdown:e => e.preventDefault(), onclick:() => choose(a)},
+      el('span', {textContent:a.type === 'own' ? `Not listed? Add “${a.name}” yourself` : `${a.ticker} · ${a.name}`}),
+      a.type === 'own' ? null : el('small', {textContent:TYPES[a.type]}))));
+    list.hidden = !hits.length;
+    input.ariaExpanded = String(!!hits.length);
+  };
+  const find = () => {
+    const text = input.value.trim();
+    hits = text ? [...searchAssets(companies, coins, text), {type:'own', name:text.slice(0, 60)}] : [];
+    paint();
+  };
+  input.onfocus = () => { if (!coins.length) needCoins().then(() => { if (!picked && document.activeElement === input) find(); }); };
+  input.oninput = () => { picked = null; rest.hidden = true; chosen.textContent = ''; active = 0; find(); };
+  input.onblur = close;
+  input.onkeydown = e => {
+    if (e.key === 'Enter' && !picked) e.preventDefault();
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; paint(); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(hits[active]); }
+    else if (e.key === 'Escape') close();
+  };
+
+  const form = el('form', {className:'card add'}, el('div', {className:'picker'}, labelled('What did you buy?', input), list), chosen, rest);
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (!picked) return;
+    if (currency.value === 'EUR' && !fx) return error.textContent = 'The euro rate is not available right now. Please use USD.';
+    const a = parseNumber(amount.value), b = parseNumber(buy.value);
+    if (!a || !b) return error.textContent = 'Enter positive numbers without thousands separators, for example 1000 or 12,50.';
+    const what = picked.type === 'own' ? {kind:'own', ticker:picked.name, name:picked.name, country:country.value}
+      : picked.type === 'crypto' ? {kind:'crypto', ticker:picked.ticker, id:picked.id, name:picked.name} : {ticker:picked.ticker};
+    saveHoldings([...getHoldings(), makeHolding({...what, currency:currency.value, buy:b, mode:mode.value, amount:a, price:null})]);
+    addForm = null;
+    render();
+  };
+  return form;
+}
+
+const changes = (quote, periods = [['Day', 'day'], ['Week', 'week'], ['Month', 'month'], ['Year', 'year']]) =>
+  periods.filter(([, k]) => typeof quote?.[k] === 'number').map(([t, k]) => el('span', {}, `${t} `, pct(quote[k])));
+
 function portfolio() {
   const holdings = getHoldings();
   const enriched = holdings.map(h => {
@@ -217,64 +313,15 @@ function portfolio() {
     const fund = etfs.find(e => e.ticker === h.ticker);
     return {...h, etf:!!fund, countries:fund?.countries, country:companies.find(c => c.ticker === h.ticker)?.country};
   });
-  const s = summarize(enriched, {fx:fx?.usdPerEur, live});
+  const s = summarize(enriched, {fx:fx?.usdPerEur, live, quotes});
   refreshHeld(holdings);
-  if (addKind === 'crypto' && !coins.length && !coinError) needCoins();
-
-  const field = (label, props) => el('label', {}, label, el('input', {autocomplete:'off', ...props}));
-  const select = (name, options, value) => {
-    const node = el('select', {name}, ...options.map(([v, t]) => el('option', {value:v, textContent:t})));
-    if (value) node.value = value;
-    return node;
-  };
-  const kind = select('kind', [['stock', 'US-listed stock or ETF'], ['crypto', 'Crypto'], ['own', 'Other (type it yourself)']], addKind);
-  kind.onchange = () => { addKind = kind.value; if (addKind === 'crypto') { coinError = false; needCoins(); } render(); };
-  const picker = addKind === 'stock' ? assetPicker({label:'Stock or ETF', placeholder:'Type a name, e.g. Nvidia',
-      search:t => searchCompanies(companies, t), label_of:c => `${c.ticker} · ${c.name}`,
-      exact:t => companies.find(c => c.ticker === t.replace('.', '-'))})
-    : addKind === 'crypto' ? assetPicker({label:'Coin', placeholder:'Type a name, e.g. Bitcoin',
-      search:t => searchCoins(coins, t), label_of:c => `${c.ticker} · ${c.name}`, exact:() => null}) : null;
-  const own = field('Name', {name:'own', placeholder:'e.g. Siemens', required:true, maxLength:60});
-  const country = select('country', Object.keys(MAP).sort().map(n => [n, n]), 'Germany');
-  const currency = select('currency', [['USD', 'USD ($)'], ['EUR', 'EUR (€)']], addKind === 'own' ? 'EUR' : 'USD');
-  const buy = field('Buy price per share or coin', {name:'buy', inputMode:'decimal', required:true});
-  const mode = select('mode', [['shares', 'Number of shares or coins'], ['money', 'Money I put in']]);
-  const amount = field('How many, or how much money', {name:'amount', inputMode:'decimal', required:true});
-  const price = field(addKind === 'crypto' ? 'Price now' : 'Price now (optional)',
-    {name:'price', inputMode:'decimal', disabled:addKind === 'crypto', placeholder:addKind === 'crypto' ? 'Automatic' : ''});
-  const error = el('p', {className:'error', role:'alert'});
-  const form = el('form', {className:'add'}, el('label', {}, 'Type', kind),
-    ...(picker ? [picker.node] : [own, el('label', {}, 'Country', country)]),
-    el('label', {}, 'Currency', currency), buy, el('label', {}, 'Amount as', mode), amount, price,
-    el('button', {type:'submit', textContent:'Add'}), error);
-  form.onsubmit = e => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(form));
-    const b = parseNumber(d.buy), a = parseNumber(d.amount), typed = d.price?.trim();
-    let p = typed ? parseNumber(typed) : null, what;
-    if (addKind === 'own') {
-      const name = d.own.trim();
-      if (!name) return error.textContent = 'Enter a name.';
-      what = {kind:'own', ticker:name, name, country:d.country};
-    } else {
-      const c = picker.value();
-      if (!c) return error.textContent = 'Pick one from the list that appears while you type.';
-      what = addKind === 'crypto' ? {kind:'crypto', ticker:c.ticker, id:c.id, name:c.name} : {ticker:c.ticker};
-      if (addKind === 'crypto') p = c.price / (d.currency === 'EUR' ? fx?.usdPerEur : 1) || null;
-    }
-    if (d.currency === 'EUR' && !fx) return error.textContent = 'The euro rate is not available right now. Please use USD.';
-    if (!b || !a || (typed && !p)) return error.textContent = 'Enter positive numbers without thousands separators, for example 1000 or 12,50.';
-    const h = makeHolding({...what, currency:d.currency, buy:b, mode:d.mode, amount:a, price:p});
-    saveHoldings([...holdings, h]);
-    render();
-  };
+  refreshQuotes(holdings);
+  addForm ??= buildForm();
 
   const row = (r, i) => {
     const cur = r.currency ?? 'USD';
     let priceBox;
-    if (r.kind === 'crypto') {
-      priceBox = el('span', {className:'meta', textContent:live[r.id] ? `Now ${money(live[r.id].price)}` : 'Loading price…'});
-    } else {
+    if (r.kind === 'own') {
       priceBox = el('input', {inputMode:'decimal', value:r.price ?? '', placeholder:`Price now (${cur})`, ariaLabel:`Price now for ${r.ticker} in ${cur}`});
       priceBox.onchange = () => {
         const p = priceBox.value.trim() ? parseNumber(priceBox.value) : null;
@@ -282,42 +329,50 @@ function portfolio() {
         saveHoldings(holdings.map((h, j) => j === i ? {...h, price:p} : h));
         render();
       };
+    } else {
+      const waiting = r.kind === 'crypto' ? 'Loading price…' : !getPriceKey() ? 'No price key yet' : r.quote?.at ? 'No price available' : 'Loading price…';
+      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? `Now ${money(r.quote.price)}` : waiting});
     }
     const remove = el('button', {type:'button', textContent:'Remove'});
     remove.onclick = () => { saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
     const c = r.kind ? null : companies.find(x => x.ticker === r.ticker);
     const headline = c && news.items.find(n => n.tickers.includes(r.ticker));
-    const coin = r.kind === 'crypto' && live[r.id];
     const about = el('div', {className:'about meta'},
-      ...(coin ? [['Day', coin.day], ['Week', coin.week], ['Month', coin.month]].filter(x => typeof x[1] === 'number')
-        .map(([t, n]) => el('span', {}, `${t} `, pct(n))) : []),
-      coin ? link('https://www.coingecko.com/', 'Powered by CoinGecko') : null,
+      ...changes(r.quote),
+      r.kind === 'crypto' && r.quote ? link('https://www.coingecko.com/', 'Powered by CoinGecko') : null,
       c && !r.etf ? el('span', {textContent:describe(resultsOf(c)).join(' · ') || 'No company results available.'}) : null,
       headline ? link(headline.url, `News: ${headline.title}`) : null);
     const units = +r.shares.toFixed(6);
     const unit = r.kind === 'crypto' ? r.ticker : units === 1 ? 'share' : 'shares';
     return el('li', {className:'holding'},
       el('div', {}, r.kind ? el('strong', {textContent:r.name ?? r.ticker}) : el('a', {className:'tag', href:`#/${r.etf ? 'etf' : 'stock'}/${r.ticker}`, textContent:r.ticker}), c ? ` ${c.name}` : '',
-        el('div', {className:'meta', textContent:`${units} ${unit}, bought at ${money(r.buy, cur)}`})),
+        el('div', {className:'meta', textContent:`${TYPES[r.kind ?? (r.etf ? 'etf' : 'stock')]} · ${units} ${unit}, bought at ${money(r.buy, cur)}`})),
       el('div', {}, r.value === null ? el('span', {className:'meta', textContent:'No price yet'}) : el('div', {}, `${money(r.value)} `, signed(r.gain, r.percent))),
       priceBox, remove, about);
   };
+  const periods = [['Past day', 'day'], ['Past week', 'week'], ['Past month', 'month'], ['Past year', 'year']]
+    .map(([label, k]) => [label, periodChange(s.rows, k)]).filter(x => x[1]);
   return [
     el('h1', {textContent:'Portfolio'}),
     s.percent === null ? null : el('p', {className:'total'}, `${money(s.value)} `, signed(s.gain, s.percent)),
     s.percent === null ? null : el('p', {className:'meta', textContent:`Change since you bought. Totals are in USD${enriched.some(h => h.currency === 'EUR') && fx ? `, with 1 € = $${fx.usdPerEur} (ECB, ${fx.date})` : ''}.`}),
+    periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:label}), signed(p.gain, p.percent)))) : null,
+    periods.length ? el('p', {className:'meta', textContent:'Past periods show how what you hold now moved, even if you bought it later. They use US dollar prices.'}) : null,
     s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:`Total leaves out ${s.unpriced} without a price.`}) : null,
     coinError ? el('p', {className:'error', textContent:'Crypto prices could not be loaded. Wait a minute and reload.'}) : null,
+    quoteNote ? el('p', {className:'error', textContent:quoteNote}) : null,
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:'Nothing here yet. Add your first holding below.'}),
     ...breakdown(s.rows),
-    el('h2', {textContent:'Add a holding'}), form,
-    el('p', {className:'meta', textContent:'Crypto prices load by themselves. Other prices you type in. Your holdings stay in this browser.'})
+    el('h2', {textContent:'Add a holding'}), addForm,
+    el('h2', {textContent:'Stock prices'}), keyCard(),
+    el('p', {className:'meta', textContent:'Your holdings stay in this browser. Stock prices are daily prices, not for trading.'})
   ];
 }
 
 const privacy = () => [el('h1', {textContent:'Privacy'}),
   el('p', {textContent:'YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.' }),
-  el('p', {textContent:'If you use crypto in the portfolio, your browser asks CoinGecko for prices, so CoinGecko receives your IP address.'}),
+  el('p', {textContent:'When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.'}),
+  el('p', {textContent:'If you add a Twelve Data key, your browser sends it and the tickers you hold to Twelve Data to get prices. The key is stored only in this browser.'}),
   el('p', {textContent:'The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.'})];
 
 let turn = 0;
@@ -331,7 +386,9 @@ async function render() {
        el('h2', {textContent:'Latest company filings'}),
        filingList(latest.items.map(f => ({...f, label:`${f.ticker} · ${f.name}: ${f.label}`})))];
   if (mine !== turn) return;
+  const typing = view.contains(document.activeElement) ? document.activeElement : null;
   view.replaceChildren(...nodes.filter(Boolean));
+  if (typing?.isConnected) typing.focus();
   document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === (page === 'etf' ? 'etfs' : page || 'market')));
 }
 

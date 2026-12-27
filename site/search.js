@@ -16,3 +16,14 @@ export function searchCompanies(companies, text, limit = 8) {
   };
   return companies.map(c => [rank(c), c]).filter(x => x[0] !== null).sort((a, b) => a[0] - b[0]).slice(0, limit).map(x => x[1]);
 }
+
+// One list for the portfolio: stocks, ETFs and coins, each labelled with its type.
+export function searchAssets(companies, coins, text, limit = 8) {
+  const s = text.trim().toLowerCase();
+  if (!s) return [];
+  const stocks = searchCompanies(companies, s, limit).map(c => ({...c, type:c.etf ? 'etf' : 'stock', rank:c.ticker.toLowerCase() === s ? 0 : 2}));
+  const exact = c => c.ticker.toLowerCase() === s || c.name.toLowerCase() === s;
+  const crypto = coins.filter(c => exact(c) || c.name.toLowerCase().startsWith(s)).map(c => ({...c, type:'crypto', rank:exact(c) ? 1 : 3}))
+    .sort((a, b) => a.rank - b.rank).slice(0, 3);
+  return [...stocks, ...crypto].sort((a, b) => a.rank - b.rank).slice(0, limit);
+}

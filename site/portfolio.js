@@ -9,20 +9,21 @@ export function parseNumber(text) {
 
 // price is in the holding's own currency. Crypto is priced live, so no price is stored for it.
 export function makeHolding({mode, amount, price, ...rest}) {
-  return {...rest, shares:mode === 'money' ? amount / rest.buy : amount, price:rest.kind === 'crypto' ? null : price};
+  return {...rest, shares:mode === 'money' ? amount / rest.buy : amount, price:rest.kind === 'own' ? price : null};
 }
 
 const percent = (gain, cost) => cost ? gain / cost * 100 : null;
 
-// fx: US dollars per euro. live: {coin id: {price in USD}}.
-export function summarize(holdings, {fx = null, live = {}} = {}) {
+// fx: US dollars per euro. live: {coin id: quote}. quotes: {ticker: quote}. Quote prices are in USD.
+export function summarize(holdings, {fx = null, live = {}, quotes = {}} = {}) {
   const rows = holdings.map(h => {
     const rate = h.currency === 'EUR' ? fx : 1;
-    const price = h.kind === 'crypto' ? live[h.id]?.price : h.price && rate ? h.price * rate : null;
+    const quote = h.kind === 'crypto' ? live[h.id] : h.kind === 'own' ? null : quotes[h.ticker];
+    const price = h.kind === 'own' ? (h.price && rate ? h.price * rate : null) : quote?.price ?? null;
     const cost = rate ? h.buy * h.shares * rate : null;
     const value = price && cost !== null ? price * h.shares : null;
     const gain = value === null ? null : value - cost;
-    return {...h, cost, value, gain, percent:gain === null ? null : percent(gain, cost)};
+    return {...h, quote, cost, value, gain, percent:gain === null ? null : percent(gain, cost)};
   });
   const priced = rows.filter(r => r.value !== null);
   const value = priced.reduce((s, r) => s + r.value, 0), cost = priced.reduce((s, r) => s + r.cost, 0);
@@ -45,4 +46,13 @@ export function allocation(rows) {
     return sum ? split.map(([c, w]) => [c, r.value * w / sum]) : [[r.country ?? 'Unknown', r.value]];
   };
   return {holdings:group(r => [[r.ticker, r.value]]), countries:group(byCountry)};
+}
+
+// What today's holdings did over a past period (day, week, month or year), bought then or not.
+export function periodChange(rows, period) {
+  const held = rows.filter(r => r.value !== null && typeof r.quote?.[period] === 'number' && r.quote[period] > -100);
+  if (!held.length) return null;
+  const now = held.reduce((s, r) => s + r.value, 0), before = held.reduce((s, r) => s + r.value / (1 + r.quote[period] / 100), 0);
+  const round = n => Math.round(n * 100) / 100;
+  return {gain:round(now - before), percent:round((now / before - 1) * 100), count:held.length};
 }

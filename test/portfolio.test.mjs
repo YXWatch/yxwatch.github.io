@@ -17,7 +17,7 @@ test('builds a holding from shares or from money put in', () => {
 });
 
 test('totals only count holdings that have a price', () => {
-  const s = summarize([{ticker:'A', buy:100, shares:2, price:150}, {ticker:'B', buy:10, shares:1, price:null}]);
+  const s = summarize([{ticker:'A', buy:100, shares:2, price:null}, {ticker:'B', buy:10, shares:1, price:null}], {quotes:{A:{price:150}}});
   assert.deepEqual([s.rows[0].value, s.rows[0].gain, s.rows[0].percent], [300, 100, 50]);
   assert.equal(s.rows[1].value, null);
   assert.deepEqual([s.value, s.cost, s.gain, s.percent, s.unpriced], [300, 200, 100, 50, 1]);
