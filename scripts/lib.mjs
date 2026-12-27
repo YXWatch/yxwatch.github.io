@@ -1,0 +1,57 @@
+const FORMS = {'8-K':'Company event','10-Q':'Quarterly report','10-K':'Annual report','6-K':'Foreign company update',
+  '20-F':'Annual report','S-1':'New share registration','DEF 14A':'Shareholder meeting'};
+
+export const parseTickers = json => Object.values(json ?? {}).map(r => (
+  {ticker:r.ticker, cik:String(r.cik_str).padStart(10,'0'), name:r.title}));
+
+export function parseFilings(json, limit = 20) {
+  const r = json?.filings?.recent;
+  if (!r) return [];
+  const cik = Number(json.cik);
+  const out = [];
+  for (let i = 0; i < r.form.length && out.length < limit; i++) {
+    const label = FORMS[r.form[i]];
+    if (!label) continue;
+    const folder = r.accessionNumber[i].replaceAll('-','');
+    out.push({form:r.form[i], label, date:r.filingDate[i],
+      url:`https://www.sec.gov/Archives/edgar/data/${cik}/${folder}/${r.primaryDocument[i] ?? ''}`});
+  }
+  return out;
+}
+
+export function parseArticles(json) {
+  const items = (json?.articles ?? [])
+    .filter(a => a.title && /^https?:\/\//i.test(a.url ?? ''))
+    .map(a => ({title:a.title.trim(), url:a.url, source:a.domain ?? '',
+      time:String(a.seendate ?? '').replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z')}))
+    .sort((a,b) => b.time.localeCompare(a.time));
+  const seen = new Set();
+  return items.filter(a => {
+    const k = a.title.toLowerCase();
+    return !seen.has(k) && seen.add(k);
+  });
+}
+
+// Names that are also everyday words only match with their legal suffix ("Target Corp").
+const COMMON = new Set(['target','gap','block','match','visa','ford','ball','best','all','key','snap','unity','service','first','global','national','american','general','united']);
+const SUFFIX = /[\s,]+(inc|corp|corporation|co|company|ltd|plc|holdings?|group|sa|nv|ag|se)\.?$|\s*\/[a-z]{2,3}\/?$/i;
+const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function shortName(name) {
+  let n = name.trim(), prev;
+  do { prev = n; n = n.replace(SUFFIX, '').replace(/\.com$/i, ''); } while (n !== prev);
+  return n;
+}
+
+export function tagTickers(title, companies) {
+  const found = [], used = new Set();
+  for (const c of companies) {
+    if (used.has(c.cik)) continue;
+    const short = shortName(c.name);
+    const term = short.length < 3 || COMMON.has(short.toLowerCase()) ? c.name.replace(/\.$/, '') : short;
+    // Require a capital first letter so "apple pie" is not Apple.
+    const m = title.match(new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'i'));
+    if (m && m[0][0] === m[0][0].toUpperCase()) { found.push(c.ticker); used.add(c.cik); }
+  }
+  return found;
+}

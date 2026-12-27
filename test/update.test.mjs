@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {run} from '../scripts/update.mjs';
+
+const ok = body => ({ok:true,status:200,json:async()=>body});
+const bad = {ok:false,status:429,json:async()=>({})};
+const companies = {0:{cik_str:1,ticker:'AAPL',title:'Apple Inc.'}};
+const filings = {cik:'1',filings:{recent:{accessionNumber:['1-26-1'],filingDate:['2026-12-01'],form:['8-K'],primaryDocument:['a.htm']}}};
+const news = {articles:[{url:'https://a.com/1',title:'Apple rises',domain:'a.com',seendate:'20261227T100000Z'}]};
+const read = async (d,f) => JSON.parse(await readFile(path.join(d,f),'utf8'));
+const dir = () => mkdtemp(path.join(tmpdir(),'yx-'));
+const base = {contact:'test@example.com',wait:async()=>{}};
+
+test('writes companies, tagged news and filings', async () => {
+  const outDir = await dir();
+  const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? ok(news) : ok(filings);
+  const r = await run({...base,fetchImpl,outDir});
+  assert.deepEqual(r, {news:1,filings:1,failed:[]});
+  assert.deepEqual((await read(outDir,'news.json')).items[0].tickers, ['AAPL']);
+  assert.equal((await read(outDir,'filings/AAPL.json')).items[0].form, '8-K');
+  assert.equal((await read(outDir,'companies.json'))[0].hasFilings, true);
+});
+
+test('keeps previously published data when sources fail', async () => {
+  const outDir = await dir();
+  const previous = {updated:'x',items:[{title:'Kept',url:'https://k.com',source:'k',time:'2026-12-26T00:00:00Z',tickers:[]}]};
+  const fetchImpl = async u => u.startsWith('https://site.test/') ? (u.endsWith('news.json') ? ok(previous) : ok({items:[{form:'10-K'}]}))
+    : u.includes('company_tickers') ? ok(companies) : bad;
+  const r = await run({...base,fetchImpl,outDir,previousBase:'https://site.test/data'});
+  assert.equal((await read(outDir,'news.json')).items[0].title, 'Kept');
+  assert.equal((await read(outDir,'filings/AAPL.json')).items[0].form, '10-K');
+  assert.ok(r.failed.length >= 2);
+});
+
+test('refuses to publish without a contact or a company list', async () => {
+  await assert.rejects(run({...base,contact:'',fetchImpl:async()=>bad,outDir:await dir()}), /SEC_CONTACT/);
+  await assert.rejects(run({...base,fetchImpl:async()=>bad,outDir:await dir()}), /company list/);
+});

@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseTickers,parseFilings,parseArticles,tagTickers} from '../scripts/lib.mjs';
+
+const tickers = {0:{cik_str:320193,ticker:'AAPL',title:'Apple Inc.'},1:{cik_str:27419,ticker:'TGT',title:'TARGET CORP'},
+  2:{cik_str:39911,ticker:'GAP',title:'GAP INC'},3:{cik_str:789019,ticker:'MSFT',title:'MICROSOFT CORP'},
+  4:{cik_str:1652044,ticker:'GOOGL',title:'Alphabet Inc.'},5:{cik_str:1652044,ticker:'GOOG',title:'Alphabet Inc.'}};
+
+test('parseTickers pads CIK and keeps order', () => {
+  const c = parseTickers(tickers);
+  assert.deepEqual(c[0], {ticker:'AAPL',cik:'0000320193',name:'Apple Inc.'});
+  assert.equal(c.length, 6);
+});
+
+test('parseFilings keeps relevant forms and builds EDGAR links', () => {
+  const json = {cik:'320193', filings:{recent:{
+    accessionNumber:['0000320193-26-000001','0000320193-26-000002','0000320193-26-000003'],
+    filingDate:['2026-12-01','2026-11-30','2026-11-01'], form:['8-K','4','10-K'], primaryDocument:['a.htm','b.xml','']}}};
+  const f = parseFilings(json);
+  assert.deepEqual(f.map(x=>x.form), ['8-K','10-K']);
+  assert.equal(f[0].url, 'https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/a.htm');
+  assert.equal(f[1].url, 'https://www.sec.gov/Archives/edgar/data/320193/000032019326000003/');
+  assert.equal(f[0].label, 'Company event');
+});
+
+test('parseArticles drops unsafe links and duplicates, newest first', () => {
+  const a = parseArticles({articles:[
+    {url:'https://a.com/1',title:'Old',domain:'a.com',seendate:'20261226T100000Z'},
+    {url:'javascript:alert(1)',title:'Bad',domain:'x',seendate:'20261227T100000Z'},
+    {url:'https://b.com/2',title:'New',domain:'b.com',seendate:'20261227T101500Z'},
+    {url:'https://c.com/3',title:'new ',domain:'c.com',seendate:'20261227T090000Z'}]});
+  assert.deepEqual(a.map(x=>x.title), ['New','Old']);
+  assert.equal(a[0].time, '2026-12-27T10:15:00Z');
+  assert.deepEqual(parseArticles(null), []);
+});
+
+test('tagTickers matches company names but not common words', () => {
+  const c = parseTickers(tickers);
+  assert.deepEqual(tagTickers('Apple and Microsoft shares rise', c), ['AAPL','MSFT']);
+  assert.deepEqual(tagTickers('Alphabet unveils chip', c), ['GOOGL']);
+  assert.deepEqual(tagTickers('Fed misses target as gap widens', c), []);
+  assert.deepEqual(tagTickers('Target Corp raises outlook', c), ['TGT']);
+  assert.deepEqual(tagTickers('Pineapple prices jump', c), []);
+});

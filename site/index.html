@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YXMARKETS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">YX<span>MARKETS</span></a>
+  <nav><a href="#/" data-tab="market">Market</a><a href="#/following" data-tab="following">Following</a></nav>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search US stocks" autocomplete="off" aria-label="Search US stocks">
+    <ul id="results" hidden></ul>
+  </div>
+</header>
+<main id="view">Loading…</main>
+<footer>
+  <p><strong>Not financial advice.</strong> Information only. Headlines are matched to stocks automatically and can be wrong or late.</p>
+  <p>News: <a href="https://www.gdeltproject.org/" rel="noopener">GDELT Project</a>. Filings: <a href="https://www.sec.gov/edgar" rel="noopener">SEC EDGAR</a>. Charts: <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</p>
+  <p><a href="#/privacy">Privacy</a></p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
