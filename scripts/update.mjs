@@ -3,6 +3,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate} from './lib.mjs';
 import {countryFromSec} from '../site/countries.js';
+import {updateEtfs} from './etfs.mjs';
 import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
@@ -25,7 +26,16 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   };
   const previous = file => previousBase ? get(`${previousBase}/${file}`) : null;
   const save = (file, data) => writeFile(path.join(outDir, file), JSON.stringify(data));
+  const getText = async url => {
+    try {
+      const res = await fetchImpl(url, {headers, signal:AbortSignal.timeout(90000)});
+      if (res.ok) return await res.text();
+      failed.push(`${res.status} ${url}`);
+    } catch (e) { failed.push(`${e.message} ${url}`); }
+    return null;
+  };
   await mkdir(path.join(outDir, 'filings'), {recursive:true});
+  await mkdir(path.join(outDir, 'etf'), {recursive:true});
 
   const raw = await get('https://www.sec.gov/files/company_tickers.json', {headers});
   const companies = raw ? parseTickers(raw) : (await previous('companies.json')) ?? [];
@@ -98,11 +108,13 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   if (!fx) failed.push('no exchange rate from the ECB');
   fx ??= await previous('fx.json');
   if (fx) await save('fx.json', fx);
-  return {news:items.length, filings, results:Object.keys(results).length, failed};
+  const mf = await get('https://www.sec.gov/files/company_tickers_mf.json', {headers});
+  const etfs = await updateEtfs({mf, getText, previous, save, wait});
+  return {news:items.length, filings, etfs, results:Object.keys(results).length, failed};
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const r = await run({outDir:'site/data', contact:process.env.SEC_CONTACT, previousBase:process.env.PREVIOUS_BASE});
-  console.log(`news ${r.news}, filings ${r.filings}, results ${r.results}, failed ${r.failed.length}`);
+  console.log(`news ${r.news}, filings ${r.filings}, etfs ${r.etfs}, results ${r.results}, failed ${r.failed.length}`);
   r.failed.slice(0, 10).forEach(f => console.log(f));
 }

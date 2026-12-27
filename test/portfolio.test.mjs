@@ -10,11 +10,10 @@ test('reads decimal comma or point and refuses unclear input', () => {
   for (const bad of ['', 'abc', '-3', '0', '1,000', '1.000,50', '1e5']) assert.equal(parseNumber(bad), null, bad);
 });
 
-test('builds a holding from shares or from value today', () => {
+test('builds a holding from shares or from money put in', () => {
   const base = {ticker:'AAPL', buy:100};
   assert.deepEqual(makeHolding({...base, mode:'shares', amount:2, price:null}), {ticker:'AAPL', buy:100, shares:2, price:null});
-  assert.equal(makeHolding({...base, mode:'value', amount:300, price:150}).shares, 2);
-  assert.equal(makeHolding({...base, mode:'value', amount:300, price:null}), null);
+  assert.equal(makeHolding({...base, mode:'money', amount:300, price:null}).shares, 3);
 });
 
 test('totals only count holdings that have a price', () => {

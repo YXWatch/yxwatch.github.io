@@ -20,8 +20,8 @@ test('without a rate or live price a holding is left out, not guessed', () => {
   assert.equal(s.percent, null);
 });
 
-test('a euro crypto holding entered by value gets the right amount', () => {
-  const h = makeHolding({ticker:'BTC', kind:'crypto', id:'bitcoin', name:'Bitcoin', currency:'EUR', buy:10, mode:'value', amount:200, price:100});
+test('a euro crypto holding entered as money gets the right amount', () => {
+  const h = makeHolding({ticker:'BTC', kind:'crypto', id:'bitcoin', name:'Bitcoin', currency:'EUR', buy:10, mode:'money', amount:20, price:100});
   assert.equal(h.shares, 2);
   assert.equal(h.price, null);
 });

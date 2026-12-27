@@ -34,3 +34,5 @@ select{font:inherit;width:100%;border:1px solid var(--line);border-radius:8px;ba
 .map{width:100%;height:auto;display:block}.map path{fill:var(--line);stroke:var(--bg);stroke-width:.6}.map path.held{fill:var(--accent)}
 .bar{display:grid;grid-template-columns:minmax(90px,160px) 1fr 52px;gap:10px;align-items:center;margin:6px 0;font-size:.9rem}
 .bar i{display:block;height:8px;border-radius:4px;background:var(--accent)}.bar span:last-child{text-align:right}
+.list li.line{display:grid;grid-template-columns:1fr auto 64px;gap:10px;align-items:center}.line strong{text-align:right}
+nav{flex-wrap:wrap}

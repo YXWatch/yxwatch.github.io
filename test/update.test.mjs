@@ -18,7 +18,7 @@ test('writes companies, tagged news and filings', async () => {
   const outDir = await dir();
   const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? ok(news) : ok(filings);
   const r = await run({...base,fetchImpl,outDir,now:new Date('2026-12-27T12:00:00Z')});
-  assert.deepEqual(r, {news:1,filings:1,results:0,failed:[]});
+  assert.deepEqual(r, {news:1,filings:1,etfs:0,results:0,failed:[]});
   assert.deepEqual((await read(outDir,'news.json')).items[0].tickers, ['AAPL']);
   assert.equal((await read(outDir,'filings/AAPL.json')).items[0].form, '8-K');
   assert.equal((await read(outDir,'companies.json'))[0].hasFilings, true);
@@ -45,7 +45,7 @@ test('retries a rate-limited news search', async () => {
   const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? (++calls < 3 ? bad : ok(news)) : ok(filings);
   const r = await run({...base,fetchImpl,outDir:await dir(),now:new Date('2026-12-27T12:00:00Z')});
   assert.equal(calls, 3);
-  assert.deepEqual(r, {news:1,filings:1,results:0,failed:[]});
+  assert.deepEqual(r, {news:1,filings:1,etfs:0,results:0,failed:[]});
 });
 
 test('adds new headlines to recent ones and drops old ones', async () => {

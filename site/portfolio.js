@@ -9,8 +9,7 @@ export function parseNumber(text) {
 
 // price is in the holding's own currency. Crypto is priced live, so no price is stored for it.
 export function makeHolding({mode, amount, price, ...rest}) {
-  if (mode === 'value' && !price) return null;
-  return {...rest, shares:mode === 'value' ? amount / price : amount, price:rest.kind === 'crypto' ? null : price};
+  return {...rest, shares:mode === 'money' ? amount / rest.buy : amount, price:rest.kind === 'crypto' ? null : price};
 }
 
 const percent = (gain, cost) => cost ? gain / cost * 100 : null;
@@ -33,10 +32,17 @@ export function summarize(holdings, {fx = null, live = {}} = {}) {
 export function allocation(rows) {
   const priced = rows.filter(r => r.value !== null);
   const total = priced.reduce((s, r) => s + r.value, 0);
-  const group = key => {
+  const group = parts => {
     const sums = new Map();
-    for (const r of priced) sums.set(key(r), (sums.get(key(r)) ?? 0) + r.value);
+    for (const r of priced) for (const [label, value] of parts(r)) sums.set(label, (sums.get(label) ?? 0) + value);
     return [...sums].map(([label, value]) => ({label, value, share:value / total * 100})).sort((a, b) => b.value - a.value);
   };
-  return {holdings:group(r => r.ticker), countries:group(r => r.kind === 'crypto' ? 'Crypto' : r.country ?? 'Unknown')};
+  // An ETF is split over the countries of what it holds.
+  const byCountry = r => {
+    if (r.kind === 'crypto') return [['Crypto', r.value]];
+    const split = Object.entries(r.countries ?? {}).filter(([, w]) => w > 0);
+    const sum = split.reduce((s, [, w]) => s + w, 0);
+    return sum ? split.map(([c, w]) => [c, r.value * w / sum]) : [[r.country ?? 'Unknown', r.value]];
+  };
+  return {holdings:group(r => [[r.ticker, r.value]]), countries:group(byCountry)};
 }
