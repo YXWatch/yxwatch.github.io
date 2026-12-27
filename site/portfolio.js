@@ -14,12 +14,13 @@ export function makeHolding({mode, amount, price, ...rest}) {
 
 const percent = (gain, cost) => cost ? gain / cost * 100 : null;
 
-// fx: US dollars per euro. live: {coin id: quote in USD}. Other prices are typed in, in the holding's currency.
-export function summarize(holdings, {fx = null, live = {}} = {}) {
+// fx: US dollars per euro. live: {coin id: quote in USD}. quotes: {ticker: quote in USD}.
+// Without a quote, the price typed in (in the holding's currency) is used.
+export function summarize(holdings, {fx = null, live = {}, quotes = {}} = {}) {
   const rows = holdings.map(h => {
     const rate = h.currency === 'EUR' ? fx : 1;
-    const quote = h.kind === 'crypto' ? live[h.id] : null;
-    const price = h.kind === 'crypto' ? quote?.price ?? null : h.price && rate ? h.price * rate : null;
+    const quote = h.kind === 'crypto' ? live[h.id] : !h.kind && quotes[h.ticker]?.price ? quotes[h.ticker] : null;
+    const price = quote ? quote.price : h.kind === 'crypto' ? null : h.price && rate ? h.price * rate : null;
     const cost = rate ? h.buy * h.shares * rate : null;
     const value = price && cost !== null ? price * h.shares : null;
     const gain = value === null ? null : value - cost;

@@ -1,6 +1,7 @@
 import {getFollows, toggleFollow, getHoldings, saveHoldings, saveFollows} from './store.js';
 import {makeBackup, readBackup} from './backup.js';
 import {overlap} from './overlap.js';
+import {fetchQuotes, getKey, setKey, getQuotes, saveQuotes} from './quotes.js';
 import {parseNumber, makeHolding, summarize, allocation, periodChange} from './portfolio.js';
 import {MAP} from './world.js';
 import {loadCoins, fetchLive} from './crypto.js';
@@ -174,6 +175,38 @@ async function refreshHeld(holdings) {
   if (rest.every(id => live[id]) && location.hash === '#/portfolio') render();
 }
 
+// Stock prices, only for visitors who added a Finnhub key. A price is asked for again after 10 minutes.
+let quoteError = null, quoting = false;
+async function refreshQuotes(holdings) {
+  const key = getKey();
+  if (!key || quoting || quoteError) return;
+  const saved = getQuotes();
+  const due = [...new Set(holdings.filter(h => !h.kind).map(h => h.ticker))].filter(x => !(Date.now() - saved[x]?.at < 600000)).slice(0, 50);
+  if (!due.length) return;
+  quoting = true;
+  const {quotes, error} = await fetchQuotes(due, key);
+  quoting = false;
+  if (getKey() !== key) return; // removed or changed while we were asking
+  quoteError = error;
+  saveQuotes({...getQuotes(), ...quotes});
+  if (location.hash === '#/portfolio') render();
+}
+
+function keyCard() {
+  if (getKey()) {
+    const remove = el('button', {type:'button', textContent:t('Remove key')});
+    remove.onclick = () => { setKey(''); quoteError = null; render(); };
+    return el('div', {className:'card'}, el('p', {className:'help', textContent:t('Stock and ETF prices load with your Finnhub key. Removing it also deletes the saved prices.')}), remove);
+  }
+  const input = el('input', {type:'password', name:'fhkey', autocomplete:'off', ariaLabel:t('Finnhub API key'), placeholder:t('Finnhub API key')});
+  const form = el('form', {className:'card add'},
+    el('p', {className:'help'}, t('To load US stock and ETF prices by themselves, create a free account at Finnhub and paste your own key here. It stays in this browser. Their free plan is for private, personal use only.') + ' ',
+      link('https://finnhub.io/register', t('Get a free key'))),
+    input, el('button', {type:'submit', textContent:t('Save key')}));
+  form.onsubmit = e => { e.preventDefault(); if (!input.value.trim()) return; setKey(input.value); quoteError = null; render(); };
+  return form;
+}
+
 const bars = items => el('div', {}, ...items.map(x => {
   const fill = el('i');
   fill.style.width = `${x.share}%`;
@@ -328,14 +361,15 @@ function portfolio() {
     const fund = etfs.find(e => e.ticker === h.ticker);
     return {...h, etf:!!fund, countries:fund?.countries, country:companies.find(c => c.ticker === h.ticker)?.country};
   });
-  const s = summarize(enriched, {fx:fx?.usdPerEur, live});
+  const s = summarize(enriched, {fx:fx?.usdPerEur, live, quotes:getKey() ? getQuotes() : {}});
   refreshHeld(holdings);
+  refreshQuotes(holdings);
   addForm ??= buildForm();
 
   const row = (r, i) => {
     const cur = r.currency ?? 'USD';
     let priceBox;
-    if (r.kind !== 'crypto') {
+    if (r.kind !== 'crypto' && !r.quote) {
       priceBox = el('input', {inputMode:'decimal', value:r.price ?? '', placeholder:t('Price now ({cur})', {cur}), ariaLabel:t('Price now for {ticker} in {cur}', {ticker:r.ticker, cur})});
       priceBox.onchange = () => {
         const p = priceBox.value.trim() ? parseNumber(priceBox.value) : null;
@@ -352,6 +386,7 @@ function portfolio() {
     const headline = c && news.items.find(n => n.tickers.includes(r.ticker));
     const about = el('div', {className:'about meta'},
       ...changes(r.quote),
+      !r.kind && r.quote ? link('https://finnhub.io/', t('Price from Finnhub')) : null,
       r.kind === 'crypto' && r.quote ? link('https://www.coingecko.com/', 'Powered by CoinGecko') : null,
       c && !r.etf ? el('span', {textContent:describe(resultsOf(c)).join(' · ') || t('No company results available.')}) : null,
       headline ? link(headline.url, t('News: {title}', {title:headline.title})) : null);
@@ -371,20 +406,23 @@ function portfolio() {
     s.percent === null ? null : el('p', {className:'total'}, `${money(s.value)} `, signed(s.gain, s.percent)),
     s.percent === null ? null : el('p', {className:'meta', textContent:enriched.some(h => h.currency === 'EUR') && fx ? t('Change since you bought. Totals are in USD, with 1 € = ${rate} (ECB, {date}).', {rate:fx.usdPerEur, date:fx.date}) : t('Change since you bought. Totals are in USD.')}),
     periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
-    periods.length ? el('p', {className:'meta', textContent:t('Past periods cover crypto only, using US dollar prices. They show how what you hold now moved, even if you bought it later.')}) : null,
+    periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. Both use US dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
     s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
+    quoteError ? el('p', {className:'error', textContent:quoteError === 'key' ? t('Finnhub did not accept the key. Remove it and paste it again.') : quoteError === 'limit' ? t('Finnhub’s limit is reached. Wait a minute and reload.') : t('Stock prices could not be loaded. Reload to try again.')}) : null,
     coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
     ...breakdown(s.rows),
     el('h2', {textContent:t('Add a holding')}), addForm,
+    el('h2', {textContent:t('Stock prices')}), keyCard(),
     el('h2', {textContent:t('Backup')}), backupCard(),
-    el('p', {className:'meta', textContent:t('Crypto prices load by themselves. For stocks and ETFs, type the current price next to the holding. Your holdings stay in this browser.')})
+    el('p', {className:'meta', textContent:t('Crypto prices load by themselves. Stock and ETF prices need your own Finnhub key, or type them next to the holding. Your holdings stay in this browser.')})
   ];
 }
 
 const privacy = () => [el('h1', {textContent:t('Privacy')}),
   el('p', {textContent:t('YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.') }),
   el('p', {textContent:t('When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.')}),
+  el('p', {textContent:t('If you add a Finnhub key, your browser asks Finnhub for the prices of what you hold, so Finnhub receives your IP address, your key and those ticker symbols.')}),
   el('p', {textContent:t('The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
 
 let turn = 0;
