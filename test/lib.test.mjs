@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseTickers,parseFilings,parseArticles,tagTickers} from '../scripts/lib.mjs';
+import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews} from '../scripts/lib.mjs';
 
 const tickers = {0:{cik_str:320193,ticker:'AAPL',title:'Apple Inc.'},1:{cik_str:27419,ticker:'TGT',title:'TARGET CORP'},
   2:{cik_str:39911,ticker:'GAP',title:'GAP INC'},3:{cik_str:789019,ticker:'MSFT',title:'MICROSOFT CORP'},
@@ -41,4 +41,12 @@ test('tagTickers matches company names but not common words', () => {
   assert.deepEqual(tagTickers('Fed misses target as gap widens', c), []);
   assert.deepEqual(tagTickers('Target Corp raises outlook', c), ['TGT']);
   assert.deepEqual(tagTickers('Pineapple prices jump', c), []);
+});
+
+test('cleans headline spacing and keeps only market headlines', () => {
+  assert.equal(cleanTitle('Bayer $7 . 25B deal : 100 % done , says report'), 'Bayer $7.25B deal: 100% done, says report');
+  assert.equal(isMarketNews({title:'Wall Street closes higher', tickers:[]}), true);
+  assert.equal(isMarketNews({title:'Anything about a tracked company', tickers:['AAPL']}), true);
+  assert.equal(isMarketNews({title:'Can siblings claim a share of family jewellery?', tickers:[]}), false);
+  assert.equal(isMarketNews({title:'CLSA - 2026 - 1798307120 - PSIRT.COM', tickers:[]}), false);
 });

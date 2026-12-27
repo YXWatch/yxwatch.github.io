@@ -57,3 +57,12 @@ test('adds new headlines to recent ones and drops old ones', async () => {
   await run({...base,fetchImpl,outDir,previousBase:'https://site.test/data',now:new Date('2026-12-27T12:00:00Z')});
   assert.deepEqual((await read(outDir,'news.json')).items.map(x=>x.title), ['Apple rises','Yesterday']);
 });
+
+test('writes a feed of recent filings across companies', async () => {
+  const outDir = await dir();
+  const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? ok(news) : ok(filings);
+  await run({...base,fetchImpl,outDir,now:new Date('2026-12-05T12:00:00Z')});
+  assert.deepEqual((await read(outDir,'latest.json')).items.map(x=>[x.ticker,x.form]), [['AAPL','8-K']]);
+  await run({...base,fetchImpl,outDir,now:new Date('2027-03-01T12:00:00Z')});
+  assert.deepEqual((await read(outDir,'latest.json')).items, []);
+});

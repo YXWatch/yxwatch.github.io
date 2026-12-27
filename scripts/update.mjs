@@ -1,7 +1,7 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {parseTickers,parseFilings,parseArticles,tagTickers} from './lib.mjs';
+import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews} from './lib.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
 const QUERY = '("stock market" OR "Wall Street" OR "stock price" OR "quarterly earnings" OR "shares rose" OR "shares fell")';
@@ -31,7 +31,7 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   // The SEC list is roughly ordered by company size.
   const top = companies.slice(0, limit);
 
-  const params = new URLSearchParams({query:`${QUERY} sourcelang:english`, mode:'artlist', format:'json', maxrecords:'250', timespan:'1d', sort:'datedesc'});
+  const params = new URLSearchParams({query:`${QUERY} sourcelang:english sourcecountry:US`, mode:'artlist', format:'json', maxrecords:'250', timespan:'1d', sort:'datedesc'});
   const newsUrl = `https://api.gdeltproject.org/api/v2/doc/doc?${params}`;
   const before = failed.length;
   let found = await get(newsUrl);
@@ -50,10 +50,14 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     .filter(a => a.time >= cutoff && !seen.has(a.title.toLowerCase()) && seen.add(a.title.toLowerCase()))
     .sort((a, b) => b.time.localeCompare(a.time))
     .slice(0, 200)
-    .map(a => ({...a, tickers:tagTickers(a.title, top)}));
+    .map(a => ({...a, title:cleanTitle(a.title)}))
+    .map(a => ({...a, tickers:tagTickers(a.title, top)}))
+    .filter(isMarketNews);
   await save('news.json', {updated:now.toISOString(), items});
 
   let filings = 0;
+  const recent = [];
+  const since = new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   for (const c of top) {
     await wait(150);
     const json = await get(`https://data.sec.gov/submissions/CIK${c.cik}.json`, {headers});
@@ -61,8 +65,11 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     if (!list) continue;
     await save(`filings/${c.ticker}.json`, {items:list});
     c.hasFilings = true;
+    recent.push(...list.filter(f => f.date >= since).map(f => ({...f, ticker:c.ticker, name:c.name})));
     filings++;
   }
+  recent.sort((a, b) => b.date.localeCompare(a.date));
+  await save('latest.json', {items:recent.slice(0, 60)});
   await save('companies.json', companies);
   return {news:items.length, filings, failed};
 }

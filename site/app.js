@@ -3,7 +3,7 @@ import {getFollows, toggleFollow} from './store.js';
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
 const results = document.querySelector('#results');
-let companies = [], news = {items:[]};
+let companies = [], news = {items:[]}, latest = {items:[]};
 
 // All outside text goes in through textContent, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -87,7 +87,9 @@ async function render() {
   const nodes = page === 'stock' ? await stock(decodeURIComponent(arg)) : page === 'following' ? await following()
     : page === 'privacy' ? privacy()
     : [el('h1', {textContent:'Market news'}), news.updated ? el('p', {className:'meta', textContent:`Updated ${when(news.updated)}`}) : null,
-       newsList(news.items, 'No news yet.')];
+       newsList(news.items, 'No market headlines right now.'),
+       el('h2', {textContent:'Latest company filings'}),
+       filingList(latest.items.map(f => ({...f, label:`${f.ticker} · ${f.name}: ${f.label}`})))];
   if (mine !== turn) return;
   view.replaceChildren(...nodes.filter(Boolean));
   document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === (page || 'market')));
@@ -105,6 +107,7 @@ addEventListener('hashchange', () => { results.hidden = true; q.value = ''; rend
 
 try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);
+  latest = await json('data/latest.json').catch(() => latest);
   render();
 } catch {
   view.textContent = 'News could not be loaded. Please try again in a few minutes.';
