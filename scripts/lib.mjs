@@ -58,7 +58,10 @@ export function tagTickers(title, companies) {
 
 // GDELT separates punctuation with spaces ("$7 . 25B").
 export const cleanTitle = t => t.replace(/(\d) \. (\d)/g, '$1.$2').replace(/ ([.,:;?!%])/g, '$1')
-  .replace(/(\$\d{1,3}(?:,\d{3})*), (\d{3})\b/g, '$1,$2').replace(/\( /g, '(').replace(/ \)/g, ')');
+  .replace(/(\$\d{1,3}(?:,\d{3})*), (\d{3})\b/g, '$1,$2').replace(/\( /g, '(').replace(/ \)/g, ')')
+  // Apostrophes and hyphens get split or lost too. Only clear cases are repaired: a lone " - " can be a real dash.
+  .replace(/(\w) ?(['’]) ?(s|t|re|ve|ll)\b/g, '$1$2$3').replace(/\bHere (How|Why|What)\b/g, "Here's $1")
+  .replace(/\b(year|quarter|month) - (end|over|to|long)\b( - )?/gi, (m, a, b, c) => `${a}-${b}${c ? '-' : ''}`);
 
 const MARKET = /\b(stocks?|wall street|nasdaq|dow jones|s&p ?500|nyse|earnings|ipo|federal reserve|investors?|shares (of|rose|fell|jump|surge|slide|drop|gain))\b/i;
 // Stock tips and opinion pieces are not news, and this site gives no advice.

@@ -54,6 +54,8 @@ test('cleans headline spacing and keeps only market headlines', () => {
 test('joins split thousands and brackets', () => {
   assert.equal(cleanTitle('Turned $1, 000 into $4, 000 ( AI )'), 'Turned $1,000 into $4,000 (AI)');
   assert.equal(cleanTitle('In 2026, 100 stocks rose'), 'In 2026, 100 stocks rose');
+  assert.equal(cleanTitle('Here How Much by Year - End 2027'), "Here's How Much by Year-End 2027");
+  assert.equal(cleanTitle('Nvidia \' s year - over - year growth - Reuters'), "Nvidia's year-over-year growth - Reuters");
 });
 
 test('drops stock-tip and opinion pieces, keeps events', () => {
