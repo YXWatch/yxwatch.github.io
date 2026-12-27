@@ -23,6 +23,9 @@ export default {
       return new Response(null, {status:303, headers:{location:'/', 'set-cookie':`yx=${t}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`}});
     }
     const cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)yx=([0-9a-f]{64})/)?.[1];
-    return cookie && allowed.includes(cookie) ? env.ASSETS.fetch(request) : page(false);
+    // The iPhone widget has no cookie, so it sends the invite code itself.
+    const sent = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
+    const given = sent ? await token(sent.trim()) : cookie;
+    return given && allowed.includes(given) ? env.ASSETS.fetch(request) : page(false);
   }
 };

@@ -354,6 +354,22 @@ function backupCard() {
 const changes = (quote, periods = [['Day', 'day'], ['Week', 'week'], ['Month', 'month'], ['Year', 'year']]) =>
   periods.filter(([, k]) => typeof quote?.[k] === 'number').map(([label, k]) => el('span', {}, `${t(label)} `, pct(quote[k])));
 
+// The script for the iPhone widget, copied to paste into the Scriptable app.
+function widgetCard() {
+  const said = el('p', {className:'help', role:'status'});
+  const copy = el('button', {type:'button', textContent:t('Copy widget script')});
+  copy.onclick = () => {
+    const text = fetch('widget-script.js').then(r => r.ok ? r.text() : Promise.reject(r.status));
+    // Safari only allows copying inside the tap, so the clipboard is given the download to wait for.
+    const done = window.ClipboardItem
+      ? navigator.clipboard.write([new ClipboardItem({'text/plain':text.then(x => new Blob([x], {type:'text/plain'}))})])
+      : text.then(x => navigator.clipboard.writeText(x));
+    done.then(() => said.textContent = t('Copied. Paste it into a new script in Scriptable.'),
+      () => said.textContent = t('Copying did not work. Reload and try again.'));
+  };
+  return el('div', {className:'card'}, el('p', {className:'help', textContent:t('Show your portfolio on your Home Screen with the free Scriptable app. Save a backup first: the widget reads that file.')}), copy, said);
+}
+
 function portfolio() {
   const holdings = getHoldings();
   const enriched = holdings.map(h => {
@@ -415,6 +431,7 @@ function portfolio() {
     el('h2', {textContent:t('Add a holding')}), addForm,
     el('h2', {textContent:t('Stock prices')}), keyCard(),
     el('h2', {textContent:t('Backup')}), backupCard(),
+    el('h2', {textContent:t('iPhone widget')}), widgetCard(),
     el('p', {className:'meta', textContent:t('Crypto prices load by themselves. Stock and ETF prices need your own Finnhub key, or type them next to the holding. Your holdings stay in this browser.')})
   ];
 }

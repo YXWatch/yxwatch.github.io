@@ -31,3 +31,10 @@ test('a code signs in, and removing it signs out again', async () => {
 test('only the app icon and manifest are open', async () => {
   for (const path of ['/icon-180.png', '/manifest.webmanifest']) assert.equal((await get(path)).status, 200);
 });
+
+test('the widget can send the code in a header', async () => {
+  const ask = value => worker.fetch(new Request('https://x.dev/data/fx.json', {headers:{authorization:value}}), env);
+  assert.equal((await ask('Bearer correct-horse-battery')).status, 200);
+  assert.equal((await ask('Bearer wrong-code-wrong')).status, 401);
+  assert.equal((await ask('Bearer ')).status, 401);
+});
