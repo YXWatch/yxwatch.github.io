@@ -4,22 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>YXWatch</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0b7a53">
+<meta name="apple-mobile-web-app-title" content="YXWatch">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <a class="brand" href="#/">YX<span>Watch</span></a>
-  <nav><a href="#/" data-tab="market">Market</a><a href="#/etfs" data-tab="etfs">ETFs</a><a href="#/following" data-tab="following">Following</a><a href="#/portfolio" data-tab="portfolio">Portfolio</a></nav>
+  <nav><a href="#/" data-tab="market" data-i18n>Market</a><a href="#/etfs" data-tab="etfs" data-i18n>ETFs</a><a href="#/following" data-tab="following" data-i18n>My stocks</a><a href="#/portfolio" data-tab="portfolio" data-i18n>Portfolio</a></nav>
+  <button type="button" id="lang" class="lang">Deutsch</button>
   <div class="search">
     <input id="q" type="search" placeholder="Search US stocks and ETFs" autocomplete="off" aria-label="Search US stocks and ETFs">
     <ul id="results" hidden></ul>
   </div>
 </header>
-<main id="view">Loading…</main>
+<main id="view" data-i18n>Loading…</main>
 <footer>
-  <p><strong>Not financial advice.</strong> Information only. Headlines are matched to stocks automatically and can be wrong or late.</p>
-  <p>News: <a href="https://www.gdeltproject.org/" rel="noopener">GDELT Project</a>. Filings: <a href="https://www.sec.gov/edgar" rel="noopener">SEC EDGAR</a>. Charts: <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>. Crypto: <a href="https://www.coingecko.com/" rel="noopener">Powered by CoinGecko</a>. Euro rate: <a href="https://www.ecb.europa.eu/" rel="noopener">European Central Bank</a>. Map: Natural Earth.</p>
-  <p><a href="#/privacy">Privacy</a></p>
+  <p><strong data-i18n>Not financial advice.</strong> <span data-i18n>Information only. Headlines are matched to stocks automatically and can be wrong or late.</span></p>
+  <p><span data-i18n>News:</span> <a href="https://www.gdeltproject.org/" rel="noopener">GDELT Project</a>. <span data-i18n>Filings:</span> <a href="https://www.sec.gov/edgar" rel="noopener">SEC EDGAR</a>. <span data-i18n>Charts:</span> <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>. <span data-i18n>Crypto:</span> <a href="https://www.coingecko.com/" rel="noopener">Powered by CoinGecko</a>. <span data-i18n>Euro rate:</span> <a href="https://www.ecb.europa.eu/" rel="noopener">European Central Bank</a>. <span data-i18n>Map:</span> Natural Earth.</p>
+  <p><a href="#/privacy" data-i18n>Privacy</a></p>
 </footer>
 <script type="module" src="app.js"></script>
 </body>

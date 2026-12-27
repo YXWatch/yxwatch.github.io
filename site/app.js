@@ -1,9 +1,12 @@
-import {getFollows, toggleFollow, getHoldings, saveHoldings} from './store.js';
+import {getFollows, toggleFollow, getHoldings, saveHoldings, saveFollows} from './store.js';
+import {makeBackup, readBackup} from './backup.js';
+import {overlap} from './overlap.js';
 import {parseNumber, makeHolding, summarize, allocation, periodChange} from './portfolio.js';
 import {MAP} from './world.js';
 import {loadCoins, fetchLive} from './crypto.js';
 import {describe} from './results.js';
 import {searchCompanies, searchAssets} from './search.js';
+import {t, place, number, lang, setLang, locale} from './i18n.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
@@ -17,21 +20,21 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 const link = (url, text) => el('a', {href:url, textContent:text, target:'_blank', rel:'noopener noreferrer'});
-const when = iso => iso ? new Date(iso).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : '';
+const when = iso => iso ? new Date(iso).toLocaleString(locale(), {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : '';
 const json = async url => { const r = await fetch(url, {cache:'no-cache'}); if (!r.ok) throw new Error(r.status); return r.json(); };
 
 const newsList = (items, empty) => !items.length ? el('p', {className:'empty', textContent:empty}) :
   el('ul', {className:'list'}, ...items.map(a => el('li', {}, link(a.url, a.title),
     el('div', {className:'meta'}, el('span', {textContent:`${a.source} · ${when(a.time)}`}),
-      ...a.tickers.map(t => el('a', {className:'tag', href:`#/stock/${t}`, textContent:t}))))));
+      ...a.tickers.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))))));
 
-const filingList = items => !items.length ? el('p', {className:'empty', textContent:'No recent filings.'}) :
-  el('ul', {className:'list'}, ...items.map(f => el('li', {}, link(f.url, `${f.label} (${f.form})`),
+const filingList = items => !items.length ? el('p', {className:'empty', textContent:t('No recent filings.')}) :
+  el('ul', {className:'list'}, ...items.map(f => el('li', {}, link(f.url, `${f.prefix ?? ''}${t(f.label)} (${f.form})`),
     el('div', {className:'meta', textContent:f.date}))));
 
 function followButton(ticker) {
   const b = el('button', {type:'button'});
-  const paint = () => { const on = getFollows().includes(ticker); b.textContent = on ? 'Following' : 'Follow'; b.setAttribute('aria-pressed', on); };
+  const paint = () => { const on = getFollows().includes(ticker); b.textContent = on ? t('Following') : t('Follow'); b.setAttribute('aria-pressed', on); };
   b.onclick = () => { toggleFollow(ticker); paint(); };
   paint();
   return b;
@@ -39,92 +42,121 @@ function followButton(ticker) {
 
 function chart(ticker, extra = {}) {
   const box = el('div', {className:'chart'});
-  const b = el('button', {type:'button', textContent:'Load price chart'});
+  const b = el('button', {type:'button', textContent:t('Load price chart')});
   b.onclick = () => {
     const holder = el('div', {className:'tradingview-widget-container'}, el('div', {className:'tradingview-widget-container__widget'}),
-      el('div', {className:'tradingview-widget-copyright'}, link('https://www.tradingview.com/', 'Chart by TradingView')));
+      el('div', {className:'tradingview-widget-copyright'}, link('https://www.tradingview.com/', t('Chart by TradingView'))));
     const s = el('script', {src:'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js', async:true});
     s.textContent = JSON.stringify({symbol:ticker.replace('-', '.'), interval:'D', theme:matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', width:'100%', height:400, ...extra});
     holder.append(s);
     box.replaceChildren(holder);
   };
-  box.append(b, el('p', {className:'meta', textContent:'Loading the chart connects your browser to TradingView. Data is delayed.'}));
+  box.append(b, el('p', {className:'meta', textContent:t('Loading the chart connects your browser to TradingView. Data is delayed.')}));
   return box;
 }
 
 const resultsOf = c => figures[Number(c?.cik)];
-const day = d => new Date(d).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'});
+const day = d => new Date(d).toLocaleDateString(locale(), {day:'numeric', month:'short', year:'numeric'});
 
 function resultsCard(c) {
   const r = resultsOf(c), lines = describe(r);
   return el('div', {className:'card'},
-    ...(lines.length ? lines.map(t => el('div', {textContent:t})) : [el('div', {className:'empty', textContent:'Not enough data for this company.'})]),
-    lines.length ? el('div', {className:'meta', textContent:`Quarter ended ${day(r.end)}, from SEC filings. This is how the business did, not where the price is going.`}) : null);
+    ...(lines.length ? lines.map(t => el('div', {textContent:t})) : [el('div', {className:'empty', textContent:t('Not enough data for this company.')})]),
+    lines.length ? el('div', {className:'meta', textContent:t('Quarter ended {date}, from SEC filings. This is how the business did, not where the price is going.', {date:day(r.end)})}) : null);
 }
+
+const insiderList = items => !items?.length ? el('p', {className:'empty', textContent:items ? t('No market buys or sells by insiders in the last 90 days.') : t('Not collected yet.')}) :
+  el('div', {}, el('ul', {className:'list'}, ...items.slice(0, 8).map(x => el('li', {},
+    el('div', {}, el('strong', {className:x.type === 'bought' ? 'up' : 'down', textContent:x.type === 'bought' ? t('Bought') : t('Sold')}),
+      ' ' + t(x.value ? '{n} shares for {sum}' : '{n} shares', {n:number(x.shares, 0), sum:usd(x.value)})),
+    el('div', {className:'meta'}, el('span', {textContent:`${x.owner}, ${t(x.role)}`}), el('span', {textContent:day(x.date)}),
+      x.planned ? el('span', {textContent:t('Set up in advance')}) : null, link(x.url, t('SEC report')))))),
+    el('p', {className:'meta', textContent:t('Sales often have ordinary reasons, such as taxes or a house. Not a signal on its own.')}));
 
 async function stock(ticker) {
   const c = companies.find(x => x.ticker === ticker);
-  if (!c) return [el('p', {textContent:'Stock not found. Try the search.'})];
+  if (!c) return [el('p', {textContent:t('Stock not found. Try the search.')})];
   let filings = null;
   if (c.hasFilings) filings = await json(`data/filings/${c.ticker}.json`).then(d => d.items).catch(() => null);
+  const insiders = c.hasFilings ? await json(`data/insiders/${c.ticker}.json`).then(d => d.items).catch(() => null) : null;
   return [
     el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), followButton(c.ticker)),
     chart(c.ticker),
-    el('h2', {textContent:'How the business is doing'}), resultsCard(c),
-    el('h2', {textContent:'News'}), newsList(news.items.filter(a => a.tickers.includes(c.ticker)), 'No headlines for this stock in the last update.'),
-    el('h2', {textContent:'Company filings'}),
-    filings ? filingList(filings) : el('p', {}, link(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}`, 'See filings on SEC EDGAR'))
+    el('h2', {textContent:t('How the business is doing')}), resultsCard(c),
+    el('h2', {textContent:t('Insiders buying and selling')}), insiderList(insiders),
+    el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.includes(c.ticker)), t('No headlines for this stock in the last update.')),
+    el('h2', {textContent:t('Company filings')}),
+    filings ? filingList(filings) : el('p', {}, link(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}`, t('See filings on SEC EDGAR')))
   ];
 }
 
-const monthOf = (asOf, back) => { const d = new Date(`${asOf.slice(0, 7)}-15`); d.setMonth(d.getMonth() - back); return d.toLocaleDateString('en-GB', {month:'short', year:'numeric'}); };
+const monthOf = (asOf, back) => { const d = new Date(`${asOf.slice(0, 7)}-15`); d.setMonth(d.getMonth() - back); return d.toLocaleDateString(locale(), {month:'short', year:'numeric'}); };
 
 function etfList() {
-  return [el('h1', {textContent:'US ETFs'}),
+  return [el('h1', {textContent:t('US ETFs')}),
     etfs.length ? el('ul', {className:'list'}, ...etfs.map(e => el('li', {}, el('a', {className:'tag', href:`#/etf/${e.ticker}`, textContent:e.ticker}), ` ${e.name}`)))
-      : el('p', {className:'empty', textContent:'ETF data is not available right now.'}),
-    el('p', {className:'meta', textContent:'A selection of popular US-listed ETFs. European ETFs do not file with the SEC, so they are not here.'})];
+      : el('p', {className:'empty', textContent:t('ETF data is not available right now.')}),
+    el('p', {className:'meta', textContent:t('A selection of popular US-listed ETFs. European ETFs do not file with the SEC, so they are not here.')})];
+}
+
+function compare(d) {
+  if (!d.all) return el('p', {className:'empty', textContent:t('Not available for this ETF yet.')});
+  const pick = el('select', {ariaLabel:t('ETF to compare with')}, el('option', {value:'', textContent:t('Compare with…')}),
+    ...etfs.filter(e => e.ticker !== d.ticker).map(e => el('option', {value:e.ticker, textContent:`${e.ticker} · ${e.name}`})));
+  const out = el('div');
+  pick.onchange = async () => {
+    const other = pick.value && await json(`data/etf/${pick.value}.json`).catch(() => null);
+    if (!other?.all) return out.replaceChildren(pick.value ? el('p', {className:'empty', textContent:t('Could not load that ETF.')}) : '');
+    const o = overlap(d, other);
+    out.replaceChildren(
+      el('p', {className:'total', textContent:t('{n}% overlap', {n:number(o.percent)})}),
+      el('p', {className:'meta', textContent:t('{n} holdings are in both. Small positions (under 0.01%) are not counted.', {n:o.count})}),
+      o.count ? el('ul', {className:'list'}, el('li', {className:'line meta'}, el('span', {textContent:t('Biggest in both')}), el('span', {textContent:d.ticker}), el('span', {textContent:other.ticker})),
+        ...o.shared.map(x => el('li', {className:'line'}, el('span', {textContent:x.name}), el('span', {textContent:`${number(x.a, 2)}%`}), el('strong', {textContent:`${number(x.b, 2)}%`})))) : '');
+  };
+  return el('div', {}, pick, out);
 }
 
 async function etf(ticker) {
   const d = etfs.some(e => e.ticker === ticker) && await json(`data/etf/${encodeURIComponent(ticker)}.json`).catch(() => null);
-  if (!d) return [el('p', {textContent:'ETF not found.'}), el('a', {href:'#/etfs', textContent:'All ETFs'})];
+  if (!d) return [el('p', {textContent:t('ETF not found.')}), el('a', {href:'#/etfs', textContent:t('All ETFs')})];
   const countries = Object.entries(d.countries).map(([label, share]) => ({label, share})).filter(c => c.share >= 0.05).sort((a, b) => b.share - a.share);
   return [
     el('h1', {textContent:`${d.ticker} · ${d.name}`}),
-    el('h2', {textContent:'Past performance'}),
+    el('h2', {textContent:t('Past performance')}),
     chart(d.ticker, {range:'12M', withdateranges:true}),
     el('div', {className:'card'}, ...d.returns.map((r, i) => r === null ? null : el('div', {}, `${monthOf(d.asOf, 2 - i)}: `, pct(r))).filter(Boolean),
-      el('div', {className:'meta', textContent:'Monthly total returns as reported to the SEC. Past performance says nothing certain about the future.'})),
-    el('h2', {textContent:'Countries'}), worldMap(countries), bars(countries.slice(0, 12)),
-    el('h2', {textContent:`Largest holdings (${d.holdings.length} of ${d.count})`}),
-    el('ul', {className:'list'}, ...d.holdings.map(h => el('li', {className:'line'}, el('span', {textContent:h.name}), el('span', {className:'meta', textContent:h.country}), el('strong', {textContent:`${h.weight.toFixed(2)}%`})))),
-    el('p', {className:'meta'}, `Holdings as of ${day(d.asOf)}. Funds publish these months later. `, link(d.source.replace('primary_doc.xml', ''), 'SEC filing'))
+      el('div', {className:'meta', textContent:t('Monthly total returns as reported to the SEC. Past performance says nothing certain about the future.')})),
+    el('h2', {textContent:t('Overlap with another ETF')}), compare(d),
+    el('h2', {textContent:t('Countries')}), worldMap(countries), bars(countries.slice(0, 12)),
+    el('h2', {textContent:t('Largest holdings ({shown} of {all})', {shown:d.holdings.length, all:d.count})}),
+    el('ul', {className:'list'}, ...d.holdings.map(h => el('li', {className:'line'}, el('span', {textContent:h.name}), el('span', {className:'meta', textContent:place(h.country)}), el('strong', {textContent:`${number(h.weight, 2)}%`})))),
+    el('p', {className:'meta'}, t('Holdings as of {date}. Funds publish these months later.', {date:day(d.asOf)}) + ' ', link(d.source.replace('primary_doc.xml', ''), t('SEC filing')))
   ];
 }
 
 async function following() {
-  const follows = getFollows();
-  if (!follows.length) return [el('h1', {textContent:'Following'}), el('p', {className:'empty', textContent:'Search for a stock and press Follow. Your list stays in this browser.'})];
-  const recent = await Promise.all(follows.map(async t => {
-    const d = await json(`data/filings/${encodeURIComponent(t)}.json`).catch(() => null);
-    return (d?.items ?? []).slice(0, 3).map(f => ({...f, label:`${t}: ${f.label}`}));
+  const follows = [...new Set([...getFollows(), ...getHoldings().filter(h => !h.kind).map(h => h.ticker)])];
+  if (!follows.length) return [el('h1', {textContent:t('My stocks')}), el('p', {className:'empty', textContent:t('Follow a stock or add it to your portfolio and its news shows up here. Your list stays in this browser.')})];
+  const recent = await Promise.all(follows.map(async ticker => {
+    const d = await json(`data/filings/${encodeURIComponent(ticker)}.json`).catch(() => null);
+    return (d?.items ?? []).slice(0, 3).map(f => ({...f, prefix:`${ticker}: `}));
   }));
   return [
-    el('h1', {textContent:'Following'}),
-    el('div', {className:'chips'}, ...follows.map(t => el('a', {className:'tag', href:`#/stock/${t}`, textContent:t}))),
-    el('h2', {textContent:'News'}), newsList(news.items.filter(a => a.tickers.some(t => follows.includes(t))), 'No headlines for your stocks in the last update.'),
-    el('h2', {textContent:'Latest filings'}), filingList(recent.flat().sort((a, b) => b.date.localeCompare(a.date)))
+    el('h1', {textContent:t('My stocks')}),
+    el('div', {className:'chips'}, ...follows.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))),
+    el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.some(x => follows.includes(x))), t('No headlines for your stocks in the last update.')),
+    el('h2', {textContent:t('Latest filings')}), filingList(recent.flat().sort((a, b) => b.date.localeCompare(a.date)))
   ];
 }
 
-const TYPES = {stock:'US-listed stock', etf:'US-listed ETF', crypto:'Crypto', own:'Added by you'};
+const TYPES = {stock:t('US-listed stock'), etf:t('US-listed ETF'), crypto:t('Crypto'), own:t('Added by you')};
 
-const usd = n => n.toLocaleString('en-US', {style:'currency', currency:'USD'});
-const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${usd(Math.abs(gain))} (${Math.abs(pct).toFixed(1)}%)`});
+const usd = n => n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency:'USD'});
+const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${usd(Math.abs(gain))} (${number(Math.abs(pct))}%)`});
 
-const money = (n, currency = 'USD') => n.toLocaleString('en-US', {style:'currency', currency});
-const pct = n => el('span', {className:n < 0 ? 'down' : 'up', textContent:`${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(1)}%`});
+const money = (n, currency = 'USD') => n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency});
+const pct = n => el('span', {className:n < 0 ? 'down' : 'up', textContent:`${n < 0 ? '−' : '+'}${number(Math.abs(n))}%`});
 
 // Fetches coin prices once per visit (and for newly added coins), then redraws.
 let coinsAsked = null, coinError = false;
@@ -145,7 +177,7 @@ async function refreshHeld(holdings) {
 const bars = items => el('div', {}, ...items.map(x => {
   const fill = el('i');
   fill.style.width = `${x.share}%`;
-  return el('div', {className:'bar'}, el('span', {textContent:x.label}), el('span', {}, fill), el('span', {textContent:`${x.share.toFixed(1)}%`}));
+  return el('div', {className:'bar'}, el('span', {textContent:x.name ?? place(x.label)}), el('span', {}, fill), el('span', {textContent:`${number(x.share)}%`}));
 }));
 
 function worldMap(countries) {
@@ -154,7 +186,7 @@ function worldMap(countries) {
   svg.setAttribute('viewBox', '0 0 720 280');
   svg.setAttribute('class', 'map');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'World map of the countries in your portfolio');
+  svg.setAttribute('aria-label', t('World map of the countries in your portfolio'));
   const shares = new Map(countries.map(c => [c.label, c.share]));
   const top = Math.max(1, ...countries.filter(c => MAP[c.label]).map(c => c.share));
   for (const [name, d] of Object.entries(MAP)) {
@@ -165,7 +197,7 @@ function worldMap(countries) {
       path.setAttribute('class', 'held');
       path.style.fillOpacity = 0.35 + 0.65 * share / top;
       const title = document.createElementNS(ns, 'title');
-      title.textContent = `${name}: ${share.toFixed(1)}%`;
+      title.textContent = `${place(name)}: ${number(share)}%`;
       path.append(title);
     }
     svg.append(path);
@@ -178,10 +210,10 @@ function breakdown(rows) {
   if (!a.holdings.length) return [];
   const offMap = a.countries.filter(c => !MAP[c.label] && c.label !== 'Crypto' && c.label !== 'Unknown');
   return [
-    el('h2', {textContent:'By holding'}), bars(a.holdings),
-    el('h2', {textContent:'By country'}), worldMap(a.countries), bars(a.countries),
-    offMap.length ? el('p', {className:'meta', textContent:`Too small to show on the map: ${offMap.map(c => c.label).join(', ')}.`}) : null,
-    el('p', {className:'meta', textContent:'A stock’s country is where the company has its business address. An ETF is split by the countries of what it holds.'})
+    el('h2', {textContent:t('By holding')}), bars(a.holdings.map(x => ({...x, name:x.label}))),
+    el('h2', {textContent:t('By country')}), worldMap(a.countries), bars(a.countries),
+    offMap.length ? el('p', {className:'meta', textContent:t('Too small to show on the map: {list}.', {list:offMap.map(c => place(c.label)).join(', ')})}) : null,
+    el('p', {className:'meta', textContent:t('A stock’s country is where the company has its business address. An ETF is split by the countries of what it holds.')})
   ];
 }
 
@@ -193,33 +225,33 @@ function buildForm() {
     return node;
   };
   const labelled = (text, node) => el('label', {}, el('span', {textContent:text}), node);
-  const input = el('input', {name:'asset', autocomplete:'off', placeholder:'Name or ticker, e.g. Nvidia', role:'combobox', ariaExpanded:'false', ariaAutoComplete:'list'});
+  const input = el('input', {name:'asset', autocomplete:'off', placeholder:t('Name or ticker, e.g. Nvidia'), role:'combobox', ariaExpanded:'false', ariaAutoComplete:'list'});
   const list = el('ul', {className:'suggest', role:'listbox', hidden:true});
   const chosen = el('div', {className:'meta'});
-  const country = select('country', Object.keys(MAP).sort().map(n => [n, n]), 'Germany');
-  const countryRow = labelled('Country', country);
-  const mode = select('mode', [['shares', 'How many I bought'], ['money', 'How much money I put in']]);
+  const country = select('country', Object.keys(MAP).map(n => [n, place(n)]).sort((a, b) => a[1].localeCompare(b[1])), 'Germany');
+  const countryRow = labelled(t('Country'), country);
+  const mode = select('mode', [['shares', t('How many I bought')], ['money', t('How much money I put in')]]);
   const amount = el('input', {name:'amount', inputMode:'decimal', autocomplete:'off'});
   const currency = select('currency', [['EUR', 'EUR (€)'], ['USD', 'USD ($)']], 'EUR');
   const amountLabel = el('span'), buyLabel = el('span');
   const buy = el('input', {name:'buy', inputMode:'decimal', autocomplete:'off'});
   const error = el('p', {className:'error', role:'alert'});
-  const rest = el('div', {className:'steps', hidden:true}, countryRow, labelled('What do you know?', mode),
-    el('div', {className:'pair'}, el('label', {}, amountLabel, amount), labelled('Currency', currency)),
-    el('label', {}, buyLabel, buy), el('button', {type:'submit', textContent:'Add to portfolio'}), error);
+  const rest = el('div', {className:'steps', hidden:true}, countryRow, labelled(t('What do you know?'), mode),
+    el('div', {className:'pair'}, el('label', {}, amountLabel, amount), labelled(t('Currency'), currency)),
+    el('label', {}, buyLabel, buy), el('button', {type:'submit', textContent:t('Add to portfolio')}), error);
 
   let picked = null, hits = [], active = 0;
   const words = () => {
-    const unit = picked?.type === 'crypto' ? 'coins' : 'shares';
-    amountLabel.textContent = mode.value === 'money' ? 'Money put in' : `Number of ${unit}`;
-    buyLabel.textContent = `Price per ${unit.slice(0, -1)} when you bought (${currency.value})`;
+    const coin = picked?.type === 'crypto';
+    amountLabel.textContent = mode.value === 'money' ? t('Money put in') : coin ? t('Number of coins') : t('Number of shares');
+    buyLabel.textContent = t(coin ? 'Price per coin when you bought ({cur})' : 'Price per share when you bought ({cur})', {cur:currency.value});
   };
   mode.onchange = currency.onchange = words;
   const close = () => { list.hidden = true; input.ariaExpanded = 'false'; };
   const choose = a => {
     picked = a;
     input.value = a.type === 'own' ? a.name : `${a.ticker} · ${a.name}`;
-    chosen.textContent = a.type === 'own' ? 'Not on the US list.' : TYPES[a.type];
+    chosen.textContent = a.type === 'own' ? t('Not on the US list.') : TYPES[a.type];
     countryRow.hidden = a.type !== 'own';
     rest.hidden = false;
     error.textContent = '';
@@ -227,7 +259,7 @@ function buildForm() {
   };
   const paint = () => {
     list.replaceChildren(...hits.map((a, i) => el('li', {role:'option', ariaSelected:String(i === active), onpointerdown:e => e.preventDefault(), onclick:() => choose(a)},
-      el('span', {textContent:a.type === 'own' ? `Not listed? Add “${a.name}” yourself` : `${a.ticker} · ${a.name}`}),
+      el('span', {textContent:a.type === 'own' ? t('Not listed? Add “{name}” yourself', {name:a.name}) : `${a.ticker} · ${a.name}`}),
       a.type === 'own' ? null : el('small', {textContent:TYPES[a.type]}))));
     list.hidden = !hits.length;
     input.ariaExpanded = String(!!hits.length);
@@ -248,13 +280,13 @@ function buildForm() {
     else if (e.key === 'Escape') close();
   };
 
-  const form = el('form', {className:'card add'}, el('div', {className:'picker'}, labelled('What did you buy?', input), list), chosen, rest);
+  const form = el('form', {className:'card add'}, el('div', {className:'picker'}, labelled(t('What did you buy?'), input), list), chosen, rest);
   form.onsubmit = e => {
     e.preventDefault();
     if (!picked) return;
-    if (currency.value === 'EUR' && !fx) return error.textContent = 'The euro rate is not available right now. Please use USD.';
+    if (currency.value === 'EUR' && !fx) return error.textContent = t('The euro rate is not available right now. Please use USD.');
     const a = parseNumber(amount.value), b = parseNumber(buy.value);
-    if (!a || !b) return error.textContent = 'Enter positive numbers without thousands separators, for example 1000 or 12,50.';
+    if (!a || !b) return error.textContent = t('Enter positive numbers without thousands separators, for example 1000 or 12,50.');
     const what = picked.type === 'own' ? {kind:'own', ticker:picked.name, name:picked.name, country:country.value}
       : picked.type === 'crypto' ? {kind:'crypto', ticker:picked.ticker, id:picked.id, name:picked.name} : {ticker:picked.ticker};
     saveHoldings([...getHoldings(), makeHolding({...what, currency:currency.value, buy:b, mode:mode.value, amount:a, price:null})]);
@@ -264,8 +296,30 @@ function buildForm() {
   return form;
 }
 
+function backupCard() {
+  const save = el('button', {type:'button', textContent:t('Save backup')});
+  save.onclick = () => {
+    const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(), getFollows())], {type:'application/json'}));
+    el('a', {href:url, download:'yxwatch-backup.json'}).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const note = el('p', {className:'error', role:'alert'});
+  const file = el('input', {type:'file', accept:'.json,application/json', hidden:true});
+  file.onchange = async () => {
+    const data = readBackup(await file.files[0].text());
+    file.value = '';
+    if (!data) return note.textContent = t('That file is not a YXWatch backup.');
+    if (getHoldings().length && !confirm(t('Replace the portfolio and followed stocks in this browser with the backup?'))) return;
+    saveHoldings(data.holdings); saveFollows(data.follows); render();
+  };
+  const load = el('button', {type:'button', textContent:t('Restore backup')});
+  load.onclick = () => file.click();
+  return el('div', {className:'card'}, el('p', {className:'help', textContent:t('Your portfolio lives only in this browser. A backup file lets you move it or get it back. On iPhone, the Home Screen app starts empty: save a backup in Safari and restore it there.')}),
+    el('div', {className:'chips'}, save, load), file, note);
+}
+
 const changes = (quote, periods = [['Day', 'day'], ['Week', 'week'], ['Month', 'month'], ['Year', 'year']]) =>
-  periods.filter(([, k]) => typeof quote?.[k] === 'number').map(([t, k]) => el('span', {}, `${t} `, pct(quote[k])));
+  periods.filter(([, k]) => typeof quote?.[k] === 'number').map(([label, k]) => el('span', {}, `${t(label)} `, pct(quote[k])));
 
 function portfolio() {
   const holdings = getHoldings();
@@ -282,7 +336,7 @@ function portfolio() {
     const cur = r.currency ?? 'USD';
     let priceBox;
     if (r.kind !== 'crypto') {
-      priceBox = el('input', {inputMode:'decimal', value:r.price ?? '', placeholder:`Price now (${cur})`, ariaLabel:`Price now for ${r.ticker} in ${cur}`});
+      priceBox = el('input', {inputMode:'decimal', value:r.price ?? '', placeholder:t('Price now ({cur})', {cur}), ariaLabel:t('Price now for {ticker} in {cur}', {ticker:r.ticker, cur})});
       priceBox.onchange = () => {
         const p = priceBox.value.trim() ? parseNumber(priceBox.value) : null;
         if (priceBox.value.trim() && !p) return priceBox.setAttribute('aria-invalid', true);
@@ -290,23 +344,24 @@ function portfolio() {
         render();
       };
     } else {
-      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? `Now ${money(r.quote.price)}` : 'Loading price…'});
+      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? t('Now {price}', {price:money(r.quote.price)}) : t('Loading price…')});
     }
-    const remove = el('button', {type:'button', textContent:'Remove'});
+    const remove = el('button', {type:'button', textContent:t('Remove')});
     remove.onclick = () => { saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
     const c = r.kind ? null : companies.find(x => x.ticker === r.ticker);
     const headline = c && news.items.find(n => n.tickers.includes(r.ticker));
     const about = el('div', {className:'about meta'},
       ...changes(r.quote),
       r.kind === 'crypto' && r.quote ? link('https://www.coingecko.com/', 'Powered by CoinGecko') : null,
-      c && !r.etf ? el('span', {textContent:describe(resultsOf(c)).join(' · ') || 'No company results available.'}) : null,
-      headline ? link(headline.url, `News: ${headline.title}`) : null);
+      c && !r.etf ? el('span', {textContent:describe(resultsOf(c)).join(' · ') || t('No company results available.')}) : null,
+      headline ? link(headline.url, t('News: {title}', {title:headline.title})) : null);
     const units = +r.shares.toFixed(6);
-    const unit = r.kind === 'crypto' ? r.ticker : units === 1 ? 'share' : 'shares';
+    const bought = t(r.kind === 'crypto' ? '{n} {unit}, bought at {price}' : units === 1 ? '{n} share, bought at {price}' : '{n} shares, bought at {price}',
+      {n:units.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {maximumFractionDigits:6}), unit:r.ticker, price:money(r.buy, cur)});
     return el('li', {className:'holding'},
       el('div', {}, r.kind ? el('strong', {textContent:r.name ?? r.ticker}) : el('a', {className:'tag', href:`#/${r.etf ? 'etf' : 'stock'}/${r.ticker}`, textContent:r.ticker}), c ? ` ${c.name}` : '',
-        el('div', {className:'meta', textContent:`${TYPES[r.kind ?? (r.etf ? 'etf' : 'stock')]} · ${units} ${unit}, bought at ${money(r.buy, cur)}`})),
-      el('div', {}, r.value === null ? el('span', {className:'meta', textContent:'No price yet'}) : el('div', {}, `${money(r.value)} `, signed(r.gain, r.percent))),
+        el('div', {className:'meta', textContent:`${TYPES[r.kind ?? (r.etf ? 'etf' : 'stock')]} · ${bought}`})),
+      el('div', {}, r.value === null ? el('span', {className:'meta', textContent:t('No price yet')}) : el('div', {}, `${money(r.value)} `, signed(r.gain, r.percent))),
       priceBox, remove, about);
   };
   const periods = [['Past day', 'day'], ['Past week', 'week'], ['Past month', 'month'], ['Past year', 'year']]
@@ -314,22 +369,23 @@ function portfolio() {
   return [
     el('h1', {textContent:'Portfolio'}),
     s.percent === null ? null : el('p', {className:'total'}, `${money(s.value)} `, signed(s.gain, s.percent)),
-    s.percent === null ? null : el('p', {className:'meta', textContent:`Change since you bought. Totals are in USD${enriched.some(h => h.currency === 'EUR') && fx ? `, with 1 € = $${fx.usdPerEur} (ECB, ${fx.date})` : ''}.`}),
-    periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:label}), signed(p.gain, p.percent)))) : null,
-    periods.length ? el('p', {className:'meta', textContent:'Past periods cover crypto only, using US dollar prices. They show how what you hold now moved, even if you bought it later.'}) : null,
-    s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:`Total leaves out ${s.unpriced} without a price.`}) : null,
-    coinError ? el('p', {className:'error', textContent:'Crypto prices could not be loaded. Wait a minute and reload.'}) : null,
-    s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:'Nothing here yet. Add your first holding below.'}),
+    s.percent === null ? null : el('p', {className:'meta', textContent:enriched.some(h => h.currency === 'EUR') && fx ? t('Change since you bought. Totals are in USD, with 1 € = ${rate} (ECB, {date}).', {rate:fx.usdPerEur, date:fx.date}) : t('Change since you bought. Totals are in USD.')}),
+    periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
+    periods.length ? el('p', {className:'meta', textContent:t('Past periods cover crypto only, using US dollar prices. They show how what you hold now moved, even if you bought it later.')}) : null,
+    s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
+    coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
+    s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
     ...breakdown(s.rows),
-    el('h2', {textContent:'Add a holding'}), addForm,
-    el('p', {className:'meta', textContent:'Crypto prices load by themselves. For stocks and ETFs, type the current price next to the holding. Your holdings stay in this browser.'})
+    el('h2', {textContent:t('Add a holding')}), addForm,
+    el('h2', {textContent:t('Backup')}), backupCard(),
+    el('p', {className:'meta', textContent:t('Crypto prices load by themselves. For stocks and ETFs, type the current price next to the holding. Your holdings stay in this browser.')})
   ];
 }
 
-const privacy = () => [el('h1', {textContent:'Privacy'}),
-  el('p', {textContent:'YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.' }),
-  el('p', {textContent:'When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.'}),
-  el('p', {textContent:'The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.'})];
+const privacy = () => [el('h1', {textContent:t('Privacy')}),
+  el('p', {textContent:t('YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.') }),
+  el('p', {textContent:t('When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.')}),
+  el('p', {textContent:t('The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
 
 let turn = 0;
 async function render() {
@@ -337,10 +393,10 @@ async function render() {
   const [, page = '', arg = ''] = location.hash.split('/');
   const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decodeURIComponent(arg)) : page === 'stock' ? await stock(decodeURIComponent(arg)) : page === 'following' ? await following()
     : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
-    : [el('h1', {textContent:'Market news'}), news.updated ? el('p', {className:'meta', textContent:`Updated ${when(news.updated)}`}) : null,
-       newsList(news.items, 'No market headlines right now.'),
-       el('h2', {textContent:'Latest company filings'}),
-       filingList(latest.items.map(f => ({...f, label:`${f.ticker} · ${f.name}: ${f.label}`})))];
+    : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
+       newsList(news.items, t('No market headlines right now.')),
+       el('h2', {textContent:t('Latest company filings')}),
+       filingList(latest.items.map(f => ({...f, prefix:`${f.ticker} · ${f.name}: `})))];
   if (mine !== turn) return;
   const typing = view.contains(document.activeElement) ? document.activeElement : null;
   view.replaceChildren(...nodes.filter(Boolean));
@@ -356,6 +412,14 @@ q.addEventListener('input', () => {
 q.addEventListener('keydown', e => { if (e.key === 'Enter') results.querySelector('a')?.click(); });
 addEventListener('hashchange', () => { results.hidden = true; q.value = ''; render(); });
 
+// Fixed text in index.html, and the language switch.
+document.documentElement.lang = lang;
+for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.textContent);
+q.placeholder = q.ariaLabel = t('Search US stocks and ETFs');
+const switcher = document.querySelector('#lang');
+switcher.textContent = lang === 'de' ? 'English' : 'Deutsch';
+switcher.onclick = () => { setLang(lang === 'de' ? 'en' : 'de'); location.reload(); };
+
 // Delete any price key and prices saved by an earlier version.
 try { localStorage.removeItem('yx.pricekey'); localStorage.removeItem('yx.quotes'); } catch {}
 
@@ -370,5 +434,5 @@ try {
   companies = [...etfs.map(e => ({ticker:e.ticker, name:e.name, etf:true})), ...companies.filter(c => !listed.has(c.ticker))];
   render();
 } catch {
-  view.textContent = 'News could not be loaded. Please try again in a few minutes.';
+  view.textContent = t('News could not be loaded. Please try again in a few minutes.');
 }

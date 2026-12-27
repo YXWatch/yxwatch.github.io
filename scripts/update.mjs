@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate} from './lib.mjs';
 import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
+import {updateInsiders} from './insiders.mjs';
 import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
@@ -36,6 +37,7 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   };
   await mkdir(path.join(outDir, 'filings'), {recursive:true});
   await mkdir(path.join(outDir, 'etf'), {recursive:true});
+  await mkdir(path.join(outDir, 'insiders'), {recursive:true});
 
   const raw = await get('https://www.sec.gov/files/company_tickers.json', {headers});
   const companies = raw ? parseTickers(raw) : (await previous('companies.json')) ?? [];
@@ -69,7 +71,8 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
 
   const lastList = await previous('companies.json');
   const lastCountry = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.country]));
-  let filings = 0;
+  let filings = 0, insiders = 0;
+  const trades = (await previous('insiders.json')) ?? {}, budget = {left:600};
   const recent = [];
   const since = new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   for (const c of top) {
@@ -78,6 +81,9 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     const list = json ? parseFilings(json) : (await previous(`filings/${c.ticker}.json`))?.items;
     if (!list) continue;
     await save(`filings/${c.ticker}.json`, {items:list});
+    const bought = await updateInsiders({company:c, recent:json?.filings?.recent, state:trades, getText, wait, budget, now});
+    await save(`insiders/${c.ticker}.json`, {items:bought});
+    insiders += bought?.length ?? 0;
     const country = json ? countryFromSec(json.addresses?.business) : (lastCountry.get(c.ticker) ?? null);
     if (country) c.country = country;
     c.hasFilings = true;
@@ -87,6 +93,7 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   recent.sort((a, b) => b.date.localeCompare(a.date));
   await save('latest.json', {items:recent.slice(0, 60)});
   await save('companies.json', companies);
+  await save('insiders.json', trades);
 
   const q = quarters(now), frames = {};
   for (const tag of [...SALES, PROFIT]) for (const quarter of q.all) {
@@ -110,11 +117,11 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   if (fx) await save('fx.json', fx);
   const mf = await get('https://www.sec.gov/files/company_tickers_mf.json', {headers});
   const etfs = await updateEtfs({mf, getText, previous, save, wait});
-  return {news:items.length, filings, etfs, results:Object.keys(results).length, failed};
+  return {news:items.length, filings, insiders, etfs, results:Object.keys(results).length, failed};
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const r = await run({outDir:'site/data', contact:process.env.SEC_CONTACT, previousBase:process.env.PREVIOUS_BASE});
-  console.log(`news ${r.news}, filings ${r.filings}, etfs ${r.etfs}, results ${r.results}, failed ${r.failed.length}`);
+  console.log(`news ${r.news}, filings ${r.filings}, etfs ${r.etfs}, insider trades ${r.insiders}, results ${r.results}, failed ${r.failed.length}`);
   r.failed.slice(0, 10).forEach(f => console.log(f));
 }

@@ -29,12 +29,16 @@ export function parseNport(xml, classId, limit = 50) {
   const asOf = tag(xml, 'repPdDate');
   const blocks = xml.match(/<invstOrSec>[\s\S]*?<\/invstOrSec>/g);
   if (!asOf || !blocks) return null;
-  const byName = new Map(), countries = {};
+  const byName = new Map(), byId = new Map(), countries = {};
   for (const b of blocks) {
     const weight = Number(tag(b, 'pctVal'));
     if (!Number.isFinite(weight)) continue;
     const name = unescape(tag(b, 'name') || tag(b, 'title') || 'Unnamed');
     const country = countryName(tag(b, 'invCountry') ?? b.match(/<invCountryConditional[^>]*invCountry="(\w\w)"/)?.[1]);
+    const id = b.match(/<isin value="([^"]+)"/)?.[1] ?? tag(b, 'cusip') ?? name;
+    const same = byId.get(id) ?? [id, 0, name];
+    same[1] += weight;
+    byId.set(id, same);
     const held = byName.get(name) ?? {name, weight:0, country};
     held.weight += weight;
     byName.set(name, held);
@@ -45,7 +49,8 @@ export function parseNport(xml, classId, limit = 50) {
   const row = classes.find(r => r.includes(`"${classId}"`)) ?? (classId ? null : classes[0]);
   const returns = [1, 2, 3].map(i => { const v = row?.match(new RegExp(`rtn${i}="([^"]*)"`))?.[1]; return v && Number.isFinite(Number(v)) ? Number(v) : null; });
   const holdings = [...byName.values()].sort((a, b) => b.weight - a.weight);
-  return {asOf, count:holdings.length, returns, countries, holdings:holdings.slice(0, limit).map(h => ({...h, weight:round(h.weight)}))};
+  const all = [...byId.values()].filter(x => x[1] >= 0.01).map(([id, w, name]) => [id, round(w), name]);
+  return {asOf, all, count:holdings.length, returns, countries, holdings:holdings.slice(0, limit).map(h => ({...h, weight:round(h.weight)}))};
 }
 
 export function latestFiling(atom) {
@@ -68,6 +73,7 @@ export async function updateEtfs({list = ETFS, mf, getText, previous, save, wait
     }
     let data = null;
     if (old && (!url || old.source === url)) data = await previous(`etf/${ticker}.json`);
+    if (data && !data.all && url) data = null; // written before overlap existed
     if (!data && url) {
       await wait(150);
       const parsed = parseNport((await getText(url)) ?? '', fund?.[2]);
