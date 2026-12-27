@@ -61,4 +61,13 @@ export const cleanTitle = t => t.replace(/(\d) \. (\d)/g, '$1.$2').replace(/ ([.
   .replace(/(\$\d{1,3}(?:,\d{3})*), (\d{3})\b/g, '$1,$2').replace(/\( /g, '(').replace(/ \)/g, ')');
 
 const MARKET = /\b(stocks?|wall street|nasdaq|dow jones|s&p ?500|nyse|earnings|ipo|federal reserve|investors?|shares (of|rose|fell|jump|surge|slide|drop|gain))\b/i;
-export const isMarketNews = a => a.tickers.length > 0 || MARKET.test(a.title);
+// Stock tips and opinion pieces are not news, and this site gives no advice.
+const TIPS = [
+  /\bstocks? to (buy|sell|hold|watch|own)\b/i, /\bshould (you|i|investors) (buy|sell|hold)\b/i, /\binvestors should\b/i,
+  /\b(is|are) (a )?(screaming )?buys?\b/i, /\b(time|too late) to (buy|sell)\b/i, /^prediction\b/i,
+  /\b(could|will) be worth\b/i, /\bif you (buy|bought|invest)/i, /\b(turned|invested today).*\$|\$[\d,]+ invested\b/i,
+  /\b\d+ .*(dividend|growth|value|top|monster|best|ai)\b.*\bstocks?\b/i, /\b(top|best|monster|value|millionaire[- ]maker) .*stocks?\b/i,
+  /\bstocks? (is|are) likely to\b/i, /\bshare tips\b/i, /\bdividend (stocks?|kings?)\b/i, /\bstocks? .*(historically )?cheap\b/i,
+];
+
+export const isMarketNews = a => !TIPS.some(r => r.test(a.title)) && (a.tickers.length > 0 || MARKET.test(a.title));

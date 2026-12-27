@@ -55,3 +55,11 @@ test('joins split thousands and brackets', () => {
   assert.equal(cleanTitle('Turned $1, 000 into $4, 000 ( AI )'), 'Turned $1,000 into $4,000 (AI)');
   assert.equal(cleanTitle('In 2026, 100 stocks rose'), 'In 2026, 100 stocks rose');
 });
+
+test('drops stock-tip and opinion pieces, keeps events', () => {
+  const news = title => isMarketNews({title, tickers:['NVDA']});
+  for (const t of ['3 Top Stocks to Buy in 2027 and Hold for Decades','Should You Buy Nvidia Stock Right Now?','Prediction: These 3 Stocks Will Beat the S&P 500 in 2027','5 Dividend Stocks to Hold for the Next 5 Years','If You Buy Nvidia Today, Here What It Needs to Do','Owning the Stock Turned $1,000 Into More Than $4,000','1 AI Stock That Could Be Worth More Than Nvidia','Why Nebius Stock Is Likely to Struggle in 2027','100% of Wall Street Analysts Agree: This AI Stock Is a Buy','Here What Long-Term Investors Should Do Next'])
+    assert.equal(news(t), false, t);
+  for (const t of ['Why FuelCell Energy Stock Slid 12.9% This Week','Mastercard Just Raised Its Quarterly Dividend to $1','Investors seek rate signals as volatile year draws to close','Nvidia agrees to buy chip startup','Best Buy shares fall after earnings'])
+    assert.equal(news(t), true, t);
+});
