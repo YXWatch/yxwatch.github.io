@@ -3,7 +3,7 @@ const US = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME 
 const ALIASES = {'Korea, Republic of':'South Korea', 'Russian Federation':'Russia', 'Czech Republic':'Czechia', 'Taiwan, Province of China':'Taiwan'};
 
 export function countryFromSec(address) {
-  const code = address?.stateOrCountry, text = address?.stateOrCountryDescription ?? address?.country;
+  const code = address?.stateOrCountry, text = address?.stateOrCountryDescription || address?.country;
   if (US.has(code)) return 'United States';
   if (!text) return null;
   return ALIASES[text] ?? text.split(',').pop().trim();
