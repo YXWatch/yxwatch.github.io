@@ -1,6 +1,6 @@
 import {t, lang} from './i18n.js';
 
-const short = n => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency:'USD', notation:'compact', maximumFractionDigits:1}).format(Math.abs(n));
+const short = n => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency:'USD', notation:'compact', minimumFractionDigits:0, maximumFractionDigits:1}).format(Math.abs(n));
 const change = (now, before) => {
   const pct = Math.round((now - before) / before * 100);
   return pct === 0 ? t('about the same as a year earlier') : t(pct > 0 ? 'up {n}% on a year earlier' : 'down {n}% on a year earlier', {n:Math.abs(pct)});
