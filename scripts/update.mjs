@@ -5,15 +5,19 @@ import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNe
 import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
 import {updateInsiders} from './insiders.mjs';
+import {nextReport} from './earnings.mjs';
+import {DIVIDENDS,years,buildDividends} from './dividends.mjs';
 import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
 const QUERY = '("stock market" OR "Wall Street" OR "stock price" OR "quarterly earnings" OR "shares rose" OR "shares fell")';
 const RETRY_WAITS = [10000, 30000, 60000];
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
+// Widely held names that the size cut would leave out.
+const EXTRA = ['TSM','ASML','BABA','NVO','SAP','TM','SONY','SHOP','ARM','PDD','SPOT','RIVN','SOFI','GME','AMC','HOOD','PLTR','RDDT','SNAP','U'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function run({fetchImpl = fetch, outDir, contact, previousBase, limit = 500, wait = sleep, now = new Date()}) {
+export async function run({fetchImpl = fetch, outDir, contact, previousBase, limit = 700, wait = sleep, now = new Date()}) {
   if (!contact) throw new Error('Set SEC_CONTACT to a contact email (the SEC requires it).');
   const failed = [];
   const headers = {'User-Agent':`YXWatch ${contact}`};
@@ -45,7 +49,7 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   const companies = raw ? parseTickers(raw) : (await previous('companies.json')) ?? [];
   if (!companies.length) throw new Error(`No company list, nothing published. ${failed.join('; ')}`);
   // The SEC list is roughly ordered by company size.
-  const top = companies.slice(0, limit);
+  const top = [...companies.slice(0, limit), ...companies.slice(limit).filter(c => EXTRA.includes(c.ticker))];
 
   const params = new URLSearchParams({query:`${QUERY} sourcelang:english sourcecountry:US`, mode:'artlist', format:'json', maxrecords:'250', timespan:'1d', sort:'datedesc'});
   const newsUrl = `https://api.gdeltproject.org/api/v2/doc/doc?${params}`;
@@ -73,6 +77,7 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
 
   const lastList = await previous('companies.json');
   const lastCountry = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.country]));
+  const lastNext = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.next]));
   let filings = 0, insiders = 0;
   const trades = (await previous('insiders.json')) ?? {}, budget = {left:600};
   const recent = [];
@@ -88,6 +93,8 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     insiders += bought?.length ?? 0;
     const country = json ? countryFromSec(json.addresses?.business) : (lastCountry.get(c.ticker) ?? null);
     if (country) c.country = country;
+    const next = json ? nextReport(json.filings?.recent, now) : lastNext.get(c.ticker);
+    if (next) c.next = next; else delete c.next;
     c.hasFilings = true;
     recent.push(...list.filter(f => f.date >= since).map(f => ({...f, ticker:c.ticker, name:c.name})));
     filings++;
@@ -108,6 +115,17 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   for (const [cik, r] of Object.entries(buildResults(frames, q, new Set(companies.map(c => Number(c.cik))))))
     if (!results[cik] || r.end >= results[cik].end) results[cik] = r;
   await save('results.json', results);
+
+  const paid = {}, lastYears = years(now);
+  for (const tag of DIVIDENDS) for (const year of lastYears) {
+    await wait(150);
+    const json = await get(`https://data.sec.gov/api/xbrl/frames/us-gaap/${tag}/USD-per-shares/${year}.json`, {headers});
+    if (json) paid[`${tag}/${year}`] = json.data;
+  }
+  const dividends = (await previous('dividends.json')) ?? {};
+  for (const [cik, d] of Object.entries(buildDividends(paid, lastYears, new Set(companies.map(c => Number(c.cik))))))
+    if (!dividends[cik] || d.end >= dividends[cik].end) dividends[cik] = d;
+  await save('dividends.json', dividends);
 
   let fx = null;
   try {

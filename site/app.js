@@ -3,6 +3,7 @@ import {makeBackup, readBackup} from './backup.js';
 import {overlap} from './overlap.js';
 import {fetchQuotes, getKey, setKey, getQuotes, saveQuotes} from './quotes.js';
 import {parseNumber, makeHolding, summarize, allocation, periodChange} from './portfolio.js';
+import {getHistory, saveHistory, addPoint, complete, yearlyDividends} from './history.js';
 import {MAP} from './world.js';
 import {loadCoins, fetchLive} from './crypto.js';
 import {describe} from './results.js';
@@ -12,7 +13,7 @@ import {t, place, number, lang, setLang, locale} from './i18n.js';
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
 const results = document.querySelector('#results');
-let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, fx = null, coins = [], live = {}, addForm = null, etfs = [];
+let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, dividends = {}, fx = null, coins = [], live = {}, addForm = null, etfs = [];
 
 // All outside text goes in through textContent, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -57,6 +58,7 @@ function chart(ticker, extra = {}) {
 }
 
 const resultsOf = c => figures[Number(c?.cik)];
+const dividendOf = c => dividends[Number(c?.cik)];
 const day = d => new Date(d).toLocaleDateString(locale(), {day:'numeric', month:'short', year:'numeric'});
 
 function resultsCard(c) {
@@ -84,6 +86,8 @@ async function stock(ticker) {
     el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), followButton(c.ticker)),
     chart(c.ticker),
     el('h2', {textContent:t('How the business is doing')}), resultsCard(c),
+    c.next ? el('p', {}, t('Next report expected around {date}. An estimate from past reports, not an announced date.', {date:day(c.next)})) : null,
+    dividendOf(c) ? el('p', {}, t('Dividends declared: {sum} per share in the year to {date}. A later stock split would change this.', {sum:usd(dividendOf(c).dps), date:day(dividendOf(c).end)})) : null,
     el('h2', {textContent:t('Insiders buying and selling')}), insiderList(insiders),
     el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.includes(c.ticker)), t('No headlines for this stock in the last update.')),
     el('h2', {textContent:t('Company filings')}),
@@ -136,6 +140,34 @@ async function etf(ticker) {
   ];
 }
 
+function reportingSoon(tickers) {
+  const soon = tickers.map(x => companies.find(c => c.ticker === x)).filter(c => c?.next).sort((a, b) => a.next.localeCompare(b.next));
+  return !soon.length ? [] : [el('h2', {textContent:t('Next reports (estimated)')}),
+    el('ul', {className:'list'}, ...soon.map(c => el('li', {}, el('a', {className:'tag', href:`#/stock/${c.ticker}`, textContent:c.ticker}), ` ${day(c.next)}`)))];
+}
+
+// A line for the total and a dashed one for what was paid.
+function historyCard(points) {
+  if (points.length < 2) return el('p', {className:'meta', textContent:t('Your history starts today. Come back another day to see a line.')});
+  const ns = 'http://www.w3.org/2000/svg';
+  const all = points.flatMap(p => [p.v, p.c]), low = Math.min(...all), span = Math.max(...all) - low || 1;
+  const start = Date.parse(points[0].d), length = Date.parse(points.at(-1).d) - start || 1;
+  const path = (field, name) => {
+    const line = document.createElementNS(ns, 'polyline');
+    line.setAttribute('points', points.map(p => `${(4 + (Date.parse(p.d) - start) / length * 592).toFixed(1)},${(156 - (p[field] - low) / span * 152).toFixed(1)}`).join(' '));
+    line.setAttribute('class', name);
+    return line;
+  };
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 600 160');
+  svg.setAttribute('class', 'history');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', t('Portfolio value over time'));
+  svg.append(path('c', 'paid'), path('v', 'worth'));
+  return el('div', {className:'card'}, svg,
+    el('div', {className:'meta', textContent:t('{from} to {to}: {a} to {b}. Dashed line: what you paid. Adding or removing holdings moves both.', {from:day(points[0].d), to:day(points.at(-1).d), a:usd(points[0].v), b:usd(points.at(-1).v)})}));
+}
+
 async function following() {
   const follows = [...new Set([...getFollows(), ...getHoldings().filter(h => !h.kind).map(h => h.ticker)])];
   if (!follows.length) return [el('h1', {textContent:t('My stocks')}), el('p', {className:'empty', textContent:t('Follow a stock or add it to your portfolio and its news shows up here. Your list stays in this browser.')})];
@@ -146,6 +178,7 @@ async function following() {
   return [
     el('h1', {textContent:t('My stocks')}),
     el('div', {className:'chips'}, ...follows.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))),
+    ...reportingSoon(follows),
     el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.some(x => follows.includes(x))), t('No headlines for your stocks in the last update.')),
     el('h2', {textContent:t('Latest filings')}), filingList(recent.flat().sort((a, b) => b.date.localeCompare(a.date)))
   ];
@@ -196,7 +229,7 @@ function keyCard() {
   if (getKey()) {
     const remove = el('button', {type:'button', textContent:t('Remove key')});
     remove.onclick = () => { setKey(''); quoteError = null; render(); };
-    return el('div', {className:'card'}, el('p', {className:'help', textContent:t('Stock and ETF prices load with your Finnhub key. Removing it also deletes the saved prices.')}), remove);
+    return el('div', {className:'card'}, el('p', {className:'help', textContent:t('Stock and ETF prices load with your Finnhub key. Removing it also deletes the saved prices and the history.')}), remove);
   }
   const input = el('input', {type:'password', name:'fhkey', autocomplete:'off', ariaLabel:t('Finnhub API key'), placeholder:t('Finnhub API key')});
   const form = el('form', {className:'card add'},
@@ -380,6 +413,11 @@ function portfolio() {
   const s = summarize(enriched, {fx:fx?.usdPerEur, live, quotes:getKey() ? getQuotes() : {}});
   refreshHeld(holdings);
   refreshQuotes(holdings);
+  const today = new Date().toLocaleDateString('sv-SE');
+  let points = getHistory();
+  // Waits for the euro rate and fresh prices, so a half-loaded total is never saved.
+  if (complete(s, today)) saveHistory(points = addPoint(points, {d:today, v:Math.round(s.value * 100) / 100, c:Math.round(s.cost * 100) / 100}));
+  const income = yearlyDividends(s.rows, x => dividendOf(companies.find(c => c.ticker === x))?.dps);
   addForm ??= buildForm();
 
   const row = (r, i) => {
@@ -427,6 +465,8 @@ function portfolio() {
     quoteError ? el('p', {className:'error', textContent:quoteError === 'key' ? t('Finnhub did not accept the key. Remove it and paste it again.') : quoteError === 'limit' ? t('Finnhub’s limit is reached. Wait a minute and reload.') : t('Stock prices could not be loaded. Reload to try again.')}) : null,
     coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
+    income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:usd(income.total)})) : null,
+    s.rows.length ? el('h2', {textContent:t('Over time')}) : null, s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
     ...breakdown(s.rows),
     el('h2', {textContent:t('Add a holding')}), addForm,
     el('h2', {textContent:t('Stock prices')}), keyCard(),
@@ -482,6 +522,7 @@ try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);
   latest = await json('data/latest.json').catch(() => latest);
   figures = await json('data/results.json').catch(() => figures);
+  dividends = await json('data/dividends.json').catch(() => dividends);
   fx = await json('data/fx.json').catch(() => fx);
   etfs = await json('data/etfs.json').then(d => d.items).catch(() => etfs);
   // ETFs go first in the search, under their everyday names.

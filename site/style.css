@@ -45,3 +45,7 @@ select{font:inherit;width:100%;border:1px solid var(--line);border-radius:8px;ba
 nav{flex-wrap:wrap}
 .help{color:var(--dim);font-size:.85rem}.help a{text-decoration:underline}.add>.meta:empty{display:none}
 .lang{font-size:.85rem;padding:4px 10px}
+.history{width:100%;height:auto;display:block}
+.history polyline{fill:none;stroke-width:2;vector-effect:non-scaling-stroke}
+.history .worth{stroke:currentColor}
+.history .paid{stroke:currentColor;stroke-dasharray:4 4;opacity:.45}

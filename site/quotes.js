@@ -6,7 +6,7 @@ export const getKey = () => read('yx.fhkey') ?? '';
 export function setKey(key) {
   try {
     if (key.trim()) localStorage.setItem('yx.fhkey', key.trim());
-    else { localStorage.removeItem('yx.fhkey'); localStorage.removeItem('yx.fhquotes'); } // their terms: data goes with the key
+    else { localStorage.removeItem('yx.fhkey'); localStorage.removeItem('yx.fhquotes'); localStorage.removeItem('yx.history'); } // their terms: data goes with the key
   } catch {}
 }
 export function getQuotes() { try { return JSON.parse(read('yx.fhquotes')) ?? {}; } catch { return {}; } }
