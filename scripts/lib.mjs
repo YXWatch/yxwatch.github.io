@@ -57,7 +57,8 @@ export function tagTickers(title, companies) {
 }
 
 // GDELT separates punctuation with spaces ("$7 . 25B").
-export const cleanTitle = t => t.replace(/(\d) \. (\d)/g, '$1.$2').replace(/ ([.,:;?!%])/g, '$1');
+export const cleanTitle = t => t.replace(/(\d) \. (\d)/g, '$1.$2').replace(/ ([.,:;?!%])/g, '$1')
+  .replace(/(\$\d{1,3}(?:,\d{3})*), (\d{3})\b/g, '$1,$2').replace(/\( /g, '(').replace(/ \)/g, ')');
 
 const MARKET = /\b(stocks?|wall street|nasdaq|dow jones|s&p ?500|nyse|earnings|ipo|federal reserve|investors?|shares (of|rose|fell|jump|surge|slide|drop|gain))\b/i;
 export const isMarketNews = a => a.tickers.length > 0 || MARKET.test(a.title);

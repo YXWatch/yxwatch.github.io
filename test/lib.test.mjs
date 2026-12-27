@@ -50,3 +50,8 @@ test('cleans headline spacing and keeps only market headlines', () => {
   assert.equal(isMarketNews({title:'Can siblings claim a share of family jewellery?', tickers:[]}), false);
   assert.equal(isMarketNews({title:'CLSA - 2026 - 1798307120 - PSIRT.COM', tickers:[]}), false);
 });
+
+test('joins split thousands and brackets', () => {
+  assert.equal(cleanTitle('Turned $1, 000 into $4, 000 ( AI )'), 'Turned $1,000 into $4,000 (AI)');
+  assert.equal(cleanTitle('In 2026, 100 stocks rose'), 'In 2026, 100 stocks rose');
+});
