@@ -1,7 +1,8 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews} from './lib.mjs';
+import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate} from './lib.mjs';
+import {countryFromSec} from '../site/countries.js';
 import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
@@ -56,6 +57,8 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     .filter(isMarketNews);
   await save('news.json', {updated:now.toISOString(), items});
 
+  const lastList = await previous('companies.json');
+  const lastCountry = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.country]));
   let filings = 0;
   const recent = [];
   const since = new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -65,6 +68,8 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     const list = json ? parseFilings(json) : (await previous(`filings/${c.ticker}.json`))?.items;
     if (!list) continue;
     await save(`filings/${c.ticker}.json`, {items:list});
+    const country = json ? countryFromSec(json.addresses?.business) : (lastCountry.get(c.ticker) ?? null);
+    if (country) c.country = country;
     c.hasFilings = true;
     recent.push(...list.filter(f => f.date >= since).map(f => ({...f, ticker:c.ticker, name:c.name})));
     filings++;
@@ -84,6 +89,15 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   for (const [cik, r] of Object.entries(buildResults(frames, q, new Set(companies.map(c => Number(c.cik))))))
     if (!results[cik] || r.end >= results[cik].end) results[cik] = r;
   await save('results.json', results);
+
+  let fx = null;
+  try {
+    const res = await fetchImpl('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', {signal:AbortSignal.timeout(30000)});
+    if (res.ok) fx = parseRate(await res.text());
+  } catch {}
+  if (!fx) failed.push('no exchange rate from the ECB');
+  fx ??= await previous('fx.json');
+  if (fx) await save('fx.json', fx);
   return {news:items.length, filings, results:Object.keys(results).length, failed};
 }
 

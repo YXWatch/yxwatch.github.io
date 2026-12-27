@@ -18,7 +18,9 @@ export function toggleFollow(ticker) {
 
 let held = null; // used when the browser blocks storage
 const positive = n => typeof n === 'number' && n > 0;
-const valid = h => h && typeof h.ticker === 'string' && positive(h.buy) && positive(h.shares) && (h.price === null || positive(h.price));
+const text = s => typeof s === 'string' && s.length > 0;
+const valid = h => h && text(h.ticker) && positive(h.buy) && positive(h.shares) && (h.price === null || positive(h.price))
+  && (h.kind !== 'crypto' || text(h.id)) && (h.kind !== 'own' || text(h.country));
 
 export function getHoldings() {
   if (held) return held.map(h => ({...h}));

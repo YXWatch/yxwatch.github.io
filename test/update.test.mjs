@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {run} from '../scripts/update.mjs';
 
-const ok = body => ({ok:true,status:200,json:async()=>body});
+const ok = body => ({ok:true,status:200,json:async()=>body,text:async()=>"<Cube time='2026-12-24'><Cube currency='USD' rate='1.0850'/></Cube>"});
 const bad = {ok:false,status:429,json:async()=>({})};
 const companies = {0:{cik_str:1,ticker:'AAPL',title:'Apple Inc.'}};
 const filings = {cik:'1',filings:{recent:{accessionNumber:['1-26-1'],filingDate:['2026-12-01'],form:['8-K'],primaryDocument:['a.htm']}}};

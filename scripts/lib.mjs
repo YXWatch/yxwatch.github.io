@@ -71,3 +71,10 @@ const TIPS = [
 ];
 
 export const isMarketNews = a => !TIPS.some(r => r.test(a.title)) && (a.tickers.length > 0 || MARKET.test(a.title));
+
+// The European Central Bank's daily reference rate.
+export function parseRate(xml) {
+  const date = xml.match(/time=['"](\d{4}-\d\d-\d\d)['"]/)?.[1];
+  const rate = Number(xml.match(/currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/)?.[1]);
+  return date && rate > 0 ? {usdPerEur:rate, date} : null;
+}
