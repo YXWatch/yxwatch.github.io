@@ -26,11 +26,11 @@ test('writes companies, tagged news and filings', async () => {
 
 test('keeps previously published data when sources fail', async () => {
   const outDir = await dir();
-  const previous = {updated:'x',items:[{title:'Kept',url:'https://k.com',source:'k',time:'2026-12-26T00:00:00Z',tickers:[]}]};
+  const previous = {updated:'x',items:[{title:'Stocks kept',url:'https://k.com',source:'k',time:'2026-12-26T00:00:00Z',tickers:[]}]};
   const fetchImpl = async u => u.startsWith('https://site.test/') ? (u.endsWith('news.json') ? ok(previous) : ok({items:[{form:'10-K'}]}))
     : u.includes('company_tickers') ? ok(companies) : bad;
   const r = await run({...base,fetchImpl,outDir,previousBase:'https://site.test/data',now:new Date('2026-12-27T12:00:00Z')});
-  assert.equal((await read(outDir,'news.json')).items[0].title, 'Kept');
+  assert.equal((await read(outDir,'news.json')).items[0].title, 'Stocks kept');
   assert.equal((await read(outDir,'filings/AAPL.json')).items[0].form, '10-K');
   assert.ok(r.failed.length >= 2);
 });
@@ -51,11 +51,11 @@ test('retries a rate-limited news search', async () => {
 test('adds new headlines to recent ones and drops old ones', async () => {
   const outDir = await dir();
   const item = (title,time) => ({title,url:'https://k.com',source:'k',time,tickers:[]});
-  const previous = {items:[item('Yesterday','2026-12-26T10:00:00Z'),item('Last week','2026-12-20T10:00:00Z'),item('apple rises','2026-12-27T09:00:00Z')]};
+  const previous = {items:[item('Stocks yesterday','2026-12-26T10:00:00Z'),item('Stocks last week','2026-12-20T10:00:00Z'),item('apple rises','2026-12-27T09:00:00Z')]};
   const fetchImpl = async u => u.startsWith('https://site.test/') ? (u.endsWith('news.json') ? ok(previous) : bad)
     : u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? ok(news) : ok(filings);
   await run({...base,fetchImpl,outDir,previousBase:'https://site.test/data',now:new Date('2026-12-27T12:00:00Z')});
-  assert.deepEqual((await read(outDir,'news.json')).items.map(x=>x.title), ['Apple rises','Yesterday']);
+  assert.deepEqual((await read(outDir,'news.json')).items.map(x=>x.title), ['Apple rises','Stocks yesterday']);
 });
 
 test('writes a feed of recent filings across companies', async () => {
