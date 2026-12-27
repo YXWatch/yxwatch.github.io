@@ -420,10 +420,10 @@ function portfolio() {
 }
 
 const privacy = () => [el('h1', {textContent:t('Privacy')}),
-  el('p', {textContent:t('YXWatch has no accounts and sets no cookies. Your followed stocks and holdings are saved in this browser only.') }),
+  el('p', {textContent:t('YXWatch is invite only. Signing in with your code sets one cookie that keeps you signed in. Your followed stocks and holdings are saved in this browser only.') }),
   el('p', {textContent:t('When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.')}),
   el('p', {textContent:t('If you add a Finnhub key, your browser asks Finnhub for the prices of what you hold, so Finnhub receives your IP address, your key and those ticker symbols.')}),
-  el('p', {textContent:t('The site is hosted on GitHub Pages, so GitHub receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
+  el('p', {textContent:t('The site is hosted by Cloudflare, so Cloudflare receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
 
 let turn = 0;
 async function render() {

@@ -1,0 +1,9 @@
+{
+  "name": "yxwatch",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // run_worker_first: every request passes the invite-code check before any file is served.
+  "assets": {"directory": "./site", "binding": "ASSETS", "run_worker_first": true}
+}

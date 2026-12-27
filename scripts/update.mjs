@@ -1,4 +1,4 @@
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate} from './lib.mjs';
@@ -25,7 +25,9 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     } catch (e) { failed.push(`${e.message} ${url}`); }
     return null;
   };
-  const previous = file => previousBase ? get(`${previousBase}/${file}`) : null;
+  // The last run's data: a web address, or a folder kept between runs.
+  const previous = file => !previousBase ? null : previousBase.startsWith('http') ? get(`${previousBase}/${file}`)
+    : readFile(path.join(previousBase, file), 'utf8').then(JSON.parse).catch(() => null);
   const save = (file, data) => writeFile(path.join(outDir, file), JSON.stringify(data));
   const getText = async url => {
     try {
