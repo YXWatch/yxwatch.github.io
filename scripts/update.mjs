@@ -85,8 +85,6 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     return list;
   };
   const items = await headlines('news.json', await search('sourcelang:english sourcecountry:US'), cleanTitle, isMarketNews);
-  await wait(6000); // GDELT allows one search every few seconds
-  await headlines('news-de.json', await search('sourcelang:german'), cleanTitleDe, isMarketNewsDe);
 
   const lastList = await previous('companies.json');
   const lastCountry = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.country]));
@@ -209,6 +207,8 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
 
   const mf = await get('https://www.sec.gov/files/company_tickers_mf.json', {headers});
   const etfs = await updateEtfs({mf, getText, previous, save, wait});
+  // Last, minutes after the English search: GDELT refuses one that follows too closely.
+  await headlines('news-de.json', await search('sourcelang:german'), cleanTitleDe, isMarketNewsDe);
   return {news:items.length, filings, insiders, etfs, results:Object.keys(results).length, years:Object.keys(years5).length, funds, registrations:registrations.length, failed};
 }
 
