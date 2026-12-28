@@ -185,7 +185,9 @@ export function practiceSwitch({el, render}) {
 
 export function portfolioTools(ctx, rows) {
   const {el} = ctx;
-  return [inside(ctx, rows), soldCard(ctx),
-    rows.length ? el('h2', {textContent:t('What if')}) : null, rows.length ? whatIf(ctx, rows) : null,
-    el('h2', {textContent:t('Import from your broker')}), importCard(ctx)];
+  return [inside(ctx, rows), rows.length ? el('h2', {textContent:t('What if')}) : null, rows.length ? whatIf(ctx, rows) : null];
+}
+export function holdingTools(ctx) {
+  const {el} = ctx;
+  return [soldCard(ctx), el('h2', {textContent:t('Import from your broker')}), importCard(ctx)];
 }

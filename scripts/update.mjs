@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate,parseHistory} from './lib.mjs';
 import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
+import {updateBenchmark} from './benchmark.mjs';
 import {updateInsiders} from './insiders.mjs';
 import {nextReport} from './earnings.mjs';
 import {warnings, framesFor, buildYears} from './company.mjs';
@@ -133,6 +134,13 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   await save('feed.json', {filings:recent.filter(f => f.date >= fresh).slice(0, 600).map(({name, ...f}) => f),
     next:Object.fromEntries(top.filter(c => c.next).map(c => [c.ticker, c.next])),
     results:freshResults(earlier, results, top, (await previous('feed.json'))?.results ?? {}, now)});
+
+  const index = await updateBenchmark({get:url => get(url, {headers}), getText, previous, wait});
+  if (index) await save('benchmark.json', index);
+  if (index) {
+    const months = Object.keys(index.months).sort();
+    console.log(`index fund: ${months.length} months ${months[0]} to ${months.at(-1)}, March 2020 ${index.months['2020-03']}%, January 2022 ${index.months['2022-01']}%`);
+  }
 
   const splitFrames = [];
   for (const period of splitPeriods(now)) {

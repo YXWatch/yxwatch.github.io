@@ -25,6 +25,6 @@ test('texts picked from lists have German versions too', async () => {
   const checks = health([{sales:1}, {sales:2, profit:1, cashflow:1, cash:2, debt:1}]).map(x => x[0]);
   const used = [...Object.values(ITEMS), ...Object.values(WARNINGS), ...TERMS.flat(), ...CALENDAR.map(e => e.what), ...checks,
     'All', 'News', 'Filings', 'Insiders', 'From share prices', 'From exchange rates', 'Together',
-    'sales up {n}%', 'sales down {n}%', 'profit up {n}%', 'profit down {n}%', 'made a loss', 'back in profit', '{ticker} results: {what}'];
+    'sales up {n}%', 'sales down {n}%', 'profit up {n}%', 'profit down {n}%', 'made a loss', 'back in profit', '{ticker} results: {what}', 'Overview', 'Holdings', 'Tools'];
   assert.deepEqual(used.filter(x => !(x in DE)), []);
 });

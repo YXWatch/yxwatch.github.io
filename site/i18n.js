@@ -454,5 +454,13 @@ export const DE = {
 "profit down {n}%": "Gewinn {n}% niedriger",
 "made a loss": "Verlust gemacht",
 "back in profit": "wieder im Gewinn",
-"{ticker} results: {what}": "{ticker}-Zahlen: {what}"
+"{ticker} results: {what}": "{ticker}-Zahlen: {what}",
+"Overview": "Übersicht",
+"Holdings": "Positionen",
+"Tools": "Werkzeuge",
+"Compared with the S&P 500": "Vergleich mit dem S&P 500",
+"Add purchase dates to your holdings to compare. A purchase also has to be older than the fund’s latest figures, which run to {month}.": "Trage für den Vergleich Kaufdaten ein. Der Kauf muss außerdem älter sein als die neuesten Zahlen des Fonds, die bis {month} reichen.",
+"Your holdings, until today": "Deine Positionen, bis heute",
+"S&P 500 fund, until {month}": "S&P-500-Fonds, bis {month}",
+"The same money put into the SPY fund on the days you bought, for {n} of {all} holdings. The two do not end on the same day, so this is a rough guide. Both in US dollars, by whole months. The fund figure includes dividends, yours does not.": "Dasselbe Geld, an deinen Kauftagen in den Fonds SPY gesteckt, für {n} von {all} Positionen. Die beiden Werte enden nicht am selben Tag, also nur ein grober Anhaltspunkt. Beides in US-Dollar, in ganzen Monaten. Beim Fonds sind Dividenden enthalten, bei dir nicht."
 };

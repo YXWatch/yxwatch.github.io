@@ -1,10 +1,11 @@
 // The cards for yours.js: split warning, "why I bought it", exchange rate effect, concentration and the timeline.
 import {t, lang, locale} from './i18n.js';
-import {splitsFor, applySplit, dismissSplit, noteDue, concentration, fxParts, lotDates, timeline} from './yours.js';
+import {splitsFor, applySplit, dismissSplit, noteDue, concentration, fxParts, lotDates, timeline, indexCompare} from './yours.js';
 import {parseNumber} from './portfolio.js';
 import {describe} from './results.js';
 import {eventLabels} from './events.js';
 
+const month = date => new Date(`${date}T12:00:00Z`).toLocaleDateString(locale(), {month:'long', year:'numeric'});
 const number = (n, digits = 1) => n.toLocaleString(locale(), {maximumFractionDigits:digits});
 
 export function splitCards({el, day}, holdings, splits, today, save) {
@@ -101,4 +102,15 @@ export function timelineCard({el, link, day, news, today}, company, filings, tra
   more.onclick = () => { count += 30; paint(); };
   paint();
   return el('div', {}, chips, list, more);
+}
+
+export function benchmarkCard({el}, rows, bench, history) {
+  if (!bench || !rows.some(r => r.value !== null)) return null;
+  const c = indexCompare(rows, bench, history);
+  const title = el('h2', {textContent:t('Compared with the S&P 500')});
+  if (!c.count) return el('div', {}, title, el('p', {className:'meta', textContent:t('Add purchase dates to your holdings to compare. A purchase also has to be older than the fund’s latest figures, which run to {month}.', {month:month(c.asOf)})}));
+  const box = (label, n) => el('div', {className:'card'}, el('div', {className:'meta', textContent:label}), el('span', {className:n < 0 ? 'down' : 'up', textContent:`${n < 0 ? '−' : '+'}${number(Math.abs(n))}%`}));
+  return el('div', {}, title,
+    el('div', {className:'periods'}, box(t('Your holdings, until today'), c.yours), box(t('S&P 500 fund, until {month}', {month:month(c.asOf)}), c.index)),
+    el('p', {className:'meta', textContent:t('The same money put into the SPY fund on the days you bought, for {n} of {all} holdings. The two do not end on the same day, so this is a rough guide. Both in US dollars, by whole months. The fund figure includes dividends, yours does not.', {n:c.count, all:c.of})}));
 }

@@ -72,3 +72,37 @@ export function timeline(company, news, filings, trades, today) {
   ];
   return items.sort((a, b) => b.date.localeCompare(a.date));
 }
+
+// The same money put into an index fund on the same days. Both sides in US dollars.
+// bench: {asOf, months:{'2026-01': percent}}. A purchase after the 15th starts with the next month.
+export function indexCompare(rows, bench, history) {
+  const priced = rows.filter(r => r.value !== null), last = bench.asOf.slice(0, 7), first = Object.keys(bench.months).sort()[0];
+  let value = 0, paid = 0, index = 0, count = 0;
+  const growth = date => {
+    const start = date?.slice(0, 7);
+    if (!start || start < first || start > last) return null;
+    let factor = 1, months = 0;
+    const d = new Date(`${start}-01T00:00:00Z`);
+    if (Number(date.slice(8)) > 15) d.setUTCMonth(d.getUTCMonth() + 1);
+    for (let m = d.toISOString().slice(0, 7); m <= last; d.setUTCMonth(d.getUTCMonth() + 1), m = d.toISOString().slice(0, 7)) {
+      if (!(m in bench.months)) return null;
+      factor *= 1 + bench.months[m] / 100;
+      months++;
+    }
+    return months ? factor : null;
+  };
+  for (const r of priced) {
+    const lots = lotsOf(r), all = lots.reduce((s, l) => s + l.cost, 0);
+    const parts = lots.map(lot => {
+      const factor = growth(lot.date), rate = !lot.date ? null : (r.currency ?? 'USD') === 'USD' ? 1 : usdPer(r.currency, rateOn(history, lot.date));
+      if (!factor || !rate) return null;
+      const dollars = r.buy * r.shares * lot.cost / all * rate;
+      return {dollars, grown:dollars * factor};
+    });
+    if (parts.includes(null)) continue;
+    value += r.value;
+    for (const p of parts) { paid += p.dollars; index += p.grown; }
+    count++;
+  }
+  return {count, of:priced.length, asOf:bench.asOf, yours:paid ? (value / paid - 1) * 100 : null, index:paid ? (index / paid - 1) * 100 : null};
+}

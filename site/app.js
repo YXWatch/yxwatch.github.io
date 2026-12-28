@@ -1,6 +1,6 @@
 import {getFollows, toggleFollow, getHoldings, saveHoldings, saveFollows, getSold, saveSold, practising} from './store.js';
 import {discover} from './discover.js';
-import {warningCard, about, deepDive, practiceSwitch, portfolioTools} from './tools.js';
+import {warningCard, about, deepDive, practiceSwitch, portfolioTools, holdingTools} from './tools.js';
 import {eventLabels} from './events.js';
 import {CALENDAR} from './insight.js';
 import {notifyCard, syncPush} from './notify.js';
@@ -15,7 +15,7 @@ import {describe} from './results.js';
 import {searchCompanies, searchAssets} from './search.js';
 import {t, place, number, lang, setLang, locale} from './i18n.js';
 import {fxParts, addLot} from './yours.js';
-import {splitCards, noteCards, fxLine, fxSummary, crowded, timelineCard, yearsNeeded} from './yours-ui.js';
+import {splitCards, noteCards, fxLine, fxSummary, crowded, timelineCard, yearsNeeded, benchmarkCard} from './yours-ui.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
@@ -66,14 +66,14 @@ function chart(ticker, extra = {}) {
 }
 
 // Splits and old exchange rates, for the holdings.
-let splits = {};
+let splits = {}, benchmark = null;
 const past = {}, askedYears = new Set();
 function needRates(holdings) {
   const missing = yearsNeeded(holdings).filter(y => !askedYears.has(y));
   if (!missing.length) return;
   missing.forEach(y => askedYears.add(y));
   Promise.all(missing.map(y => json(`data/fxhist/${y}.json`).then(d => Object.assign(past, d)).catch(() => null)))
-    .then(found => { if (found.some(Boolean) && location.hash === '#/portfolio') render(); });
+    .then(found => { if (found.some(Boolean) && location.hash.startsWith('#/portfolio')) render(); });
 }
 const ratesNow = () => ({...fx?.rates, USD:fx?.usdPerEur});
 
@@ -318,7 +318,7 @@ async function refreshHeld(holdings) {
   await needCoins();
   const rest = ids.filter(id => !live[id]);
   if (rest.length) (await fetchLive(rest).catch(() => [])).forEach(c => live[c.id] = c);
-  if (rest.every(id => live[id]) && location.hash === '#/portfolio') render();
+  if (rest.every(id => live[id]) && location.hash.startsWith('#/portfolio')) render();
 }
 
 // Stock prices, only for visitors who added a Finnhub key. A price is asked for again after 10 minutes.
@@ -335,7 +335,7 @@ async function refreshQuotes(holdings) {
   if (getKey() !== key) return; // removed or changed while we were asking
   quoteError = error;
   saveQuotes({...getQuotes(), ...quotes});
-  if (location.hash === '#/portfolio') render();
+  if (location.hash.startsWith('#/portfolio')) render();
 }
 
 function keyCard() {
@@ -585,7 +585,8 @@ function hideButton() {
   return el('div', {}, b);
 }
 
-function portfolio() {
+const TABS = [['', 'Overview'], ['holdings', 'Holdings'], ['tools', 'Tools']];
+function portfolio(arg) {
   const holdings = getHoldings();
   const enriched = holdings.map(h => {
     if (h.kind) return h;
@@ -643,31 +644,41 @@ function portfolio() {
   };
   const periods = [['Past day', 'day'], ['Past week', 'week'], ['Past month', 'month'], ['Past year', 'year']]
     .map(([label, k]) => [label, periodChange(s.rows, k)]).filter(x => x[1]);
+  // With nothing to sum up yet, the overview would be empty, so it shows the holdings.
+  const tab = TABS.some(([id]) => id === arg) && arg ? arg : holdings.length ? '' : 'holdings';
+  const on = (name, ...nodes) => tab === name ? nodes : [];
   return [
     el('h1', {textContent:'Portfolio'}),
+    el('nav', {className:'tabs'}, ...TABS.map(([id, label]) => el('a', {href:id ? `#/portfolio/${id}` : '#/portfolio', className:id === tab ? 'on' : '', textContent:t(label)}))),
+    practising() ? practiceSwitch(ui()) : null,
     s.percent === null ? null : el('p', {className:'total'}, `${shown(s.value)} `, signed(s.gain, s.percent)),
     ...splitCards(cards, holdings, splits, today, saveAll),
-    ...noteCards(cards, holdings, h => h.kind ? null : resultsOf(companies.find(c => c.ticker === h.ticker)), today, saveAll),
-    s.rows.length ? currencyPicker() : null,
-    s.rows.length ? hideButton() : null,
-    s.percent === null ? null : el('p', {className:'meta', textContent:t('Change since you bought. Totals are in {cur}, at the latest ECB rates ({date}), so past exchange rate changes are not shown.', {cur:showCurrency(), date:fx?.date ?? '–'})}),
-    periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
-    periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. These follow dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
-    s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
+    s.rows.length && tab !== 'tools' ? currencyPicker() : null,
+    s.rows.length && tab !== 'tools' ? hideButton() : null,
     quoteError ? el('p', {className:'error', textContent:quoteError === 'key' ? t('Finnhub did not accept the key. Remove it and paste it again.') : quoteError === 'limit' ? t('Finnhub’s limit is reached. Wait a minute and reload.') : t('Stock prices could not be loaded. Reload to try again.')}) : null,
     coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
-    s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
-    income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:shown(income.total)})) : null,
-    s.rows.length && !practising() ? el('h2', {textContent:t('Over time')}) : null, practising() ? null : s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
-    fxSummary(cards, s.rows, showCurrency(), past, ratesNow()),
-    s.rows.length ? crowded(cards, s.rows) : null,
-    ...breakdown(s.rows),
-    el('h2', {textContent:t('Add a holding')}), addForm,
-    practiceSwitch(ui()),
-    ...portfolioTools(ui(), s.rows),
-    el('h2', {textContent:t('Stock prices')}), keyCard(),
-    practising() ? null : el('h2', {textContent:t('Backup')}), practising() ? null : backupCard(),
-    practising() ? null : el('h2', {textContent:t('iPhone widget')}), practising() ? null : widgetCard(),
+    s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
+    ...on('',
+      ...noteCards(cards, holdings, h => h.kind ? null : resultsOf(companies.find(c => c.ticker === h.ticker)), today, saveAll),
+      s.percent === null ? null : el('p', {className:'meta', textContent:t('Change since you bought. Totals are in {cur}, at the latest ECB rates ({date}), so past exchange rate changes are not shown.', {cur:showCurrency(), date:fx?.date ?? '–'})}),
+      periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
+      periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. These follow dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
+      s.rows.length && !practising() ? el('h2', {textContent:t('Over time')}) : null, practising() ? null : s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
+      fxSummary(cards, s.rows, showCurrency(), past, ratesNow()),
+      benchmarkCard(cards, s.rows, benchmark, past),
+      s.rows.length ? crowded(cards, s.rows) : null,
+      ...breakdown(s.rows)),
+    ...on('holdings',
+      s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
+      income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:shown(income.total)})) : null,
+      el('h2', {textContent:t('Add a holding')}), addForm,
+      practising() ? null : practiceSwitch(ui()),
+      ...holdingTools(ui())),
+    ...on('tools',
+      ...portfolioTools(ui(), s.rows),
+      el('h2', {textContent:t('Stock prices')}), keyCard(),
+      practising() ? null : el('h2', {textContent:t('Backup')}), practising() ? null : backupCard(),
+      practising() ? null : el('h2', {textContent:t('iPhone widget')}), practising() ? null : widgetCard()),
     el('p', {className:'meta', textContent:t('Crypto prices load by themselves. Stock and ETF prices need your own Finnhub key, or type them next to the holding. Your holdings stay in this browser.')})
   ];
 }
@@ -687,7 +698,7 @@ async function render() {
   const [, page = '', arg = ''] = location.hash.split('/');
   const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decode(arg)) : page === 'stock' ? await stock(decode(arg)) : page === 'following' ? await following()
     : page === 'discover' ? await discover(ui(), arg) : page === 'today' ? await today() : page === 'shared' ? sharedList(decode(arg))
-    : page === 'compare' ? versus(decode(arg), decode(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
+    : page === 'compare' ? versus(decode(arg), decode(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio(arg) : page === 'privacy' ? privacy()
     : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
        newsList(news.items, t('No market headlines right now.')),
        el('h2', {textContent:t('Latest company filings')}),
@@ -734,6 +745,7 @@ try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);
   latest = await json('data/latest.json').catch(() => latest);
   splits = await json('data/splits.json').catch(() => splits);
+  benchmark = await json('data/benchmark.json').catch(() => benchmark);
   figures = await json('data/results.json').catch(() => figures);
   dividends = await json('data/dividends.json').catch(() => dividends);
   fx = await json('data/fx.json').catch(() => fx);
