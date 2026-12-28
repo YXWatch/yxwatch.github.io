@@ -112,6 +112,10 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   }
   recent.sort((a, b) => b.date.localeCompare(a.date));
   await save('latest.json', {items:recent.slice(0, 60)});
+  // A small file for the notification job: it has very little computing time.
+  const fresh = new Date(now - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await save('feed.json', {filings:recent.filter(f => f.date >= fresh).slice(0, 600).map(({name, ...f}) => f),
+    next:Object.fromEntries(top.filter(c => c.next).map(c => [c.ticker, c.next]))});
   await save('companies.json', companies);
   await save('insiders.json', trades);
 

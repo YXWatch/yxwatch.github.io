@@ -11,3 +11,17 @@ self.addEventListener('fetch', e => {
     return res;
   }).catch(() => caches.match(e.request).then(hit => hit ?? Response.error())));
 });
+
+// A push is empty: ask the server what to say, with the sign-in cookie.
+self.addEventListener('push', e => e.waitUntil((async () => {
+  let m = {};
+  try {
+    const s = await self.registration.pushManager.getSubscription();
+    m = await (await fetch('/push/message', {method:'POST', body:JSON.stringify({endpoint:s.endpoint})})).json();
+  } catch {}
+  await self.registration.showNotification(m.title || 'YXWatch', {body:m.body || '', icon:'/icon-192.png', data:m.url || '/#/today'});
+})()));
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow(e.notification.data));
+});

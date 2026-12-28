@@ -3,6 +3,7 @@ import {discover} from './discover.js';
 import {warningCard, about, deepDive, practiceSwitch, portfolioTools} from './tools.js';
 import {eventLabels} from './events.js';
 import {CALENDAR} from './insight.js';
+import {notifyCard, syncPush} from './notify.js';
 import {makeBackup, readBackup} from './backup.js';
 import {overlap} from './overlap.js';
 import {fetchQuotes, getKey, setKey, getQuotes, saveQuotes} from './quotes.js';
@@ -126,7 +127,8 @@ async function today() {
     due.length ? el('ul', {className:'list'}, ...due.map(e => el('li', {className:'line2'}, el('strong', {textContent:day(e.date)}), el('span', {textContent:e.what})))) : el('p', {className:'empty', textContent:t('Nothing coming up.')}),
     !mine.length ? el('p', {className:'empty', textContent:t('Follow a stock or add it to your portfolio and its news shows up here. Your list stays in this browser.')}) : null,
     mine.length ? el('h2', {textContent:t('Filed in the last few days')}) : null, mine.length ? filingList(filed) : null,
-    mine.length ? el('h2', {textContent:t('Headlines')}) : null, mine.length ? newsList(news.items.filter(a => a.tickers.some(x => mine.includes(x))).slice(0, 10), t('No headlines for your stocks in the last update.')) : null];
+    mine.length ? el('h2', {textContent:t('Headlines')}) : null, mine.length ? newsList(news.items.filter(a => a.tickers.some(x => mine.includes(x))).slice(0, 10), t('No headlines for your stocks in the last update.')) : null,
+    el('h2', {textContent:t('Notifications')}), notifyCard(ui())];
 }
 
 // A list of tickers someone sent you.
@@ -628,6 +630,7 @@ const privacy = () => [el('h1', {textContent:t('Privacy')}),
   el('p', {textContent:t('YXWatch is invite only. Signing in with your code sets one cookie that keeps you signed in. Your followed stocks and holdings are saved in this browser only.') }),
   el('p', {textContent:t('When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.')}),
   el('p', {textContent:t('If you add a Finnhub key, your browser asks Finnhub for the prices of what you hold, so Finnhub receives your IP address, your key and those ticker symbols.')}),
+  el('p', {textContent:t('If you turn on notifications, the server stores your device’s notification address, your followed and held tickers (not amounts or prices) and your watch words. Turning them off deletes these. Your phone’s maker delivers the notifications.')}),
   el('p', {textContent:t('The site is hosted by Cloudflare, so Cloudflare receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
 
 let turn = 0;
@@ -678,7 +681,7 @@ try {
   const listed = new Set(etfs.map(e => e.ticker));
   companies = [...etfs.map(e => ({ticker:e.ticker, name:e.name, etf:true})), ...companies.filter(c => !listed.has(c.ticker))];
   render();
-  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  navigator.serviceWorker?.register('sw.js').then(() => syncPush(mineList())).catch(() => {});
 } catch {
   view.textContent = t('News could not be loaded. Please try again in a few minutes.');
 }

@@ -5,7 +5,7 @@ import {DE, t} from '../site/i18n.js';
 
 test('every text in the site has a German version', async () => {
   const missing = [];
-  for (const file of ['app.js', 'results.js', 'discover.js', 'tools.js'])
+  for (const file of ['app.js', 'results.js', 'discover.js', 'tools.js', 'notify.js'])
     for (const m of (await readFile(new URL(`../site/${file}`, import.meta.url), 'utf8')).matchAll(/\bt\((?:[\w.]+ (?:===|>) \d+ \? |[\w.]+ \? )?'((?:[^'\\]|\\.)*)'/g))
       if (!(m[1] in DE)) missing.push(m[1]);
   const html = await readFile(new URL('../site/index.html', import.meta.url), 'utf8');

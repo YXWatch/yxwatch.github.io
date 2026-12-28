@@ -18,6 +18,7 @@ async function run(stored, {family = 'medium', refuse = false, parameter = ''} =
       if (this.url.endsWith('fx.json')) return '{"usdPerEur":1.2}';
       if (this.url.includes('coingecko')) return '[{"id":"bitcoin","current_price":200,"price_change_percentage_24h_in_currency":-5}]';
       if (this.url.endsWith('news.json')) return JSON.stringify({items:[{title:'Zed rises',source:'z',tickers:['ZZZ']},{title:'Ayy falls',source:'a',tickers:['AAA']},{title:'Other',source:'o',tickers:['QQQ']}]});
+      if (this.url.endsWith('feed.json')) return JSON.stringify({next:{ZZZ:'2099-01-01'}});
       return '{"c":150,"dp":2}';
     }
   }
@@ -60,4 +61,11 @@ test('the news widget shows headlines for held and followed stocks', async () =>
 test('totals can be shown in euros', async () => {
   const {texts} = await run({...stored, 'yxw.show':'EUR'});
   assert.ok(texts.some(x => x.startsWith('€')), texts.join('|'));
+});
+
+test('lock screen and countdown sizes show something', async () => {
+  const lock = await run(stored, {family:'accessoryRectangular'});
+  assert.ok(lock.texts.some(x => x.startsWith('$')), lock.texts.join('|'));
+  const next = await run({...stored, 'yxw.follows':'["ZZZ"]'}, {parameter:'next'});
+  assert.ok(next.texts.some(x => x.startsWith('ZZZ ')), next.texts.join('|'));
 });

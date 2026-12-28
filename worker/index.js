@@ -1,5 +1,7 @@
 // The lock in front of the site. INVITE_CODES is a secret set in Cloudflare, one "name:code" per line.
 // Removing a line signs that person out. Nothing is served without a valid code.
+import {handle, notify} from './push.js';
+
 const OPEN = new Set(['/icon-180.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest']);
 
 const codes = env => String(env.INVITE_CODES ?? '').split(/[\n,]/).map(l => l.slice(l.indexOf(':') + 1).trim()).filter(c => c.length >= 12);
@@ -26,6 +28,11 @@ export default {
     // The iPhone widget has no cookie, so it sends the invite code itself.
     const sent = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
     const given = sent ? await token(sent.trim()) : cookie;
-    return given && allowed.includes(given) ? env.ASSETS.fetch(request) : page(false);
+    if (!given || !allowed.includes(given)) return page(false);
+    return pathname.startsWith('/push/') ? handle(request, env) : env.ASSETS.fetch(request);
+  },
+  // Runs every hour and sends any notifications that are due.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(notify(env));
   }
 };

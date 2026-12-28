@@ -1,5 +1,7 @@
 // YXWatch portfolio widget for the free Scriptable app on iPhone.
 // Run it once inside Scriptable to set it up, then add a Scriptable widget to the Home Screen.
+// Asked through Siri (a Shortcut that runs this script), it reads your total aloud.
+// Put "next" in the Parameter box for a countdown to the next report. Lock Screen sizes work too.
 // Put "news" in the widget's Parameter box for headlines instead of your portfolio.
 // Your invite code, Finnhub key and portfolio stay in this iPhone's Keychain.
 const SITE = 'https://yxwatch.yxwatch.workers.dev';
@@ -90,6 +92,32 @@ async function headlines(w, family, holdings) {
   return w;
 }
 
+// Days until the next expected report among held and followed stocks.
+async function countdown(w, holdings) {
+  const mine = new Set([...JSON.parse(get('follows') || '[]'), ...holdings.filter(h => !h.kind).map(h => h.ticker)]);
+  w.url = `${SITE}/#/today`;
+  let dates = {};
+  try { dates = (await json(`${SITE}/data/feed.json`, {Authorization:`Bearer ${get('code')}`})).next ?? {}; }
+  catch (e) { line(w, e.message === '401' ? 'Invite code refused' : 'Dates did not load', 13); return w; }
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const soon = Object.entries(dates).filter(([t]) => mine.has(t)).map(([t, d]) => [t, Math.round((new Date(`${d}T00:00:00`) - start) / 86400000)])
+    .filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1]);
+  if (!soon.length) { line(w, 'No report dates for your stocks.', 13).lineLimit = 3; return w; }
+  line(w, 'Next report (estimate)', 11, dim);
+  line(w, `${soon[0][0]} ${soon[0][1] === 0 ? 'today' : soon[0][1] === 1 ? 'tomorrow' : `in ${soon[0][1]} days`}`, 17, ink, true);
+  for (const [t, n] of soon.slice(1, 3)) line(w, `${t} in ${n} days`, 11, dim);
+  return w;
+}
+
+// The small Lock Screen shapes.
+function lockScreen(w, family, p) {
+  const value = p.value === null ? 'no price' : money(p.value / p.per, p.show), change = p.day === null ? '–' : signed(p.day);
+  if (family === 'accessoryInline') line(w, `${value} ${change}`, 12);
+  else if (family === 'accessoryCircular') { line(w, 'today', 9); line(w, change, 13, ink, true); }
+  else { line(w, 'YXWatch', 11, ink, true); line(w, value, 15, ink, true); line(w, `${change} today`, 11); }
+  return w;
+}
+
 async function build(family, kind = '') {
   const w = new ListWidget();
   w.backgroundColor = Color.dynamic(new Color('#ffffff'), new Color('#111214'));
@@ -98,12 +126,19 @@ async function build(family, kind = '') {
   const holdings = JSON.parse(get('holdings') || '[]');
   line(w, 'YXWatch', 11, dim, true);
   const news = kind.trim().toLowerCase() === 'news';
-  if (!holdings.length && !(news && get('follows'))) {
+  const next = kind.trim().toLowerCase() === 'next';
+  if (!holdings.length && !((news || next) && get('follows'))) {
     line(w, 'Open Scriptable and run this script to set up.', 13).lineLimit = 4;
     return w;
   }
   if (news) return headlines(w, family, holdings);
+  if (next) return countdown(w, holdings);
   const p = await load(holdings);
+  if (String(family).startsWith('accessory')) {
+    const small = new ListWidget();
+    small.url = w.url;
+    return lockScreen(small, family, p);
+  }
   if (p.value === null) line(w, 'No prices yet', 17, ink, true);
   else {
     line(w, money(p.value / p.per, p.show), 24, ink, true);
@@ -172,5 +207,8 @@ async function menu() {
 }
 
 if (config.runsInWidget) Script.setWidget(await build(config.widgetFamily, args.widgetParameter ?? ''));
-else await menu();
+else if (config.runsWithSiri) {
+  const p = await load(JSON.parse(get('holdings') || '[]'));
+  Speech.speak(p.value === null ? 'No prices yet.' : `Your portfolio is ${money(p.value / p.per, p.show)}${p.day === null ? '' : `, ${signed(p.day)} today`}.`);
+} else await menu();
 Script.complete();

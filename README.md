@@ -15,3 +15,7 @@ It then refreshes about every 30 minutes (GitHub may delay or, after 60 days wit
     python3 -m http.server -d site 8000
 ## Tests
     npm test
+
+## Notifications
+The Worker stores subscriptions in a KV namespace bound as `PUSH` and checks once an hour (see `wrangler.jsonc`).
+The signing key is created by the Worker on first use. Without the binding, notifications are simply off.

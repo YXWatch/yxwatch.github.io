@@ -5,5 +5,8 @@
   "workers_dev": true,
   "preview_urls": false,
   // run_worker_first: every request passes the invite-code check before any file is served.
-  "assets": {"directory": "./site", "binding": "ASSETS", "run_worker_first": true}
+  "assets": {"directory": "./site", "binding": "ASSETS", "run_worker_first": true},
+  // Notification subscriptions, and the hourly check that sends them.
+  "kv_namespaces": [{"binding": "PUSH", "id": "e789e06a5e9e487f87b548b759021207"}],
+  "triggers": {"crons": ["45 * * * *"]}
 }
