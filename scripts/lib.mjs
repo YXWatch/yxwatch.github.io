@@ -1,5 +1,5 @@
 const FORMS = {'8-K':'Company event','10-Q':'Quarterly report','10-K':'Annual report','6-K':'Foreign company update',
-  '20-F':'Annual report','S-1':'New share registration','DEF 14A':'Shareholder meeting'};
+  '20-F':'Annual report','S-1':'New share registration','DEF 14A':'Shareholder meeting','NT 10-K':'Late report notice','NT 10-Q':'Late report notice'};
 
 export const parseTickers = json => Object.values(json ?? {}).map(r => (
   {ticker:r.ticker, cik:String(r.cik_str).padStart(10,'0'), name:r.title}));
@@ -13,7 +13,7 @@ export function parseFilings(json, limit = 20) {
     const label = FORMS[r.form[i]];
     if (!label) continue;
     const folder = r.accessionNumber[i].replaceAll('-','');
-    out.push({form:r.form[i], label, date:r.filingDate[i],
+    out.push({form:r.form[i], label, date:r.filingDate[i], ...(r.items?.[i] ? {items:r.items[i]} : {}),
       url:`https://www.sec.gov/Archives/edgar/data/${cik}/${folder}/${r.primaryDocument[i] ?? ''}`});
   }
   return out;

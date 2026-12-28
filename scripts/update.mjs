@@ -6,6 +6,8 @@ import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
 import {updateInsiders} from './insiders.mjs';
 import {nextReport} from './earnings.mjs';
+import {warnings, framesFor, buildYears} from './company.mjs';
+import {updateFunds, parseRegistrations} from './funds.mjs';
 import {sector} from '../site/sectors.js';
 import {DIVIDENDS,years,buildDividends} from './dividends.mjs';
 import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
@@ -99,6 +101,11 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     if (next) c.next = next; else delete c.next;
     const industry = json ? sector(json.sic) : lastSector.get(c.ticker);
     if (industry) c.sector = industry;
+    const before = lastList && Array.isArray(lastList) ? lastList.find(x => x.ticker === c.ticker) : null;
+    const flags = json ? warnings(json.filings?.recent, now) : before?.flags;
+    if (flags?.length) c.flags = flags;
+    const what = json ? json.sicDescription : before?.what;
+    if (what) { c.what = what; c.sic = json ? String(json.sic) : before.sic; }
     c.hasFilings = true;
     recent.push(...list.filter(f => f.date >= since).map(f => ({...f, ticker:c.ticker, name:c.name})));
     filings++;
@@ -139,13 +146,33 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   if (!fx) failed.push('no exchange rate from the ECB');
   fx ??= await previous('fx.json');
   if (fx) await save('fx.json', fx);
+  const annual = {};
+  for (const key of framesFor(now)) {
+    await wait(150);
+    const json = await get(`https://data.sec.gov/api/xbrl/frames/us-gaap/${key}.json`, {headers});
+    if (json) annual[key] = json.data;
+  }
+  const years5 = (await previous('years.json')) ?? {};
+  for (const [cik, list] of Object.entries(buildYears(annual, now, new Set(top.map(c => Number(c.cik))))))
+    if (!years5[cik] || list.length >= years5[cik].length) years5[cik] = list;
+  await save('years.json', years5);
+
+  const funds = await updateFunds({get, getText, previous, save, wait, headers});
+  const atom = await getText('https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=S-1&count=100&output=atom');
+  const listed = new Set(companies.map(c => c.cik));
+  const monthAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), known = new Set();
+  const registrations = [...parseRegistrations(atom, listed), ...((await previous('registrations.json'))?.items ?? [])]
+    .filter(x => x.date >= monthAgo && !listed.has(x.cik) && !known.has(x.cik) && known.add(x.cik))
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
+  await save('registrations.json', {items:registrations});
+
   const mf = await get('https://www.sec.gov/files/company_tickers_mf.json', {headers});
   const etfs = await updateEtfs({mf, getText, previous, save, wait});
-  return {news:items.length, filings, insiders, etfs, results:Object.keys(results).length, failed};
+  return {news:items.length, filings, insiders, etfs, results:Object.keys(results).length, years:Object.keys(years5).length, funds, registrations:registrations.length, failed};
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const r = await run({outDir:'site/data', contact:process.env.SEC_CONTACT, previousBase:process.env.PREVIOUS_BASE});
-  console.log(`news ${r.news}, filings ${r.filings}, etfs ${r.etfs}, insider trades ${r.insiders}, results ${r.results}, failed ${r.failed.length}`);
+  console.log(`news ${r.news}, filings ${r.filings}, etfs ${r.etfs}, insider trades ${r.insiders}, results ${r.results}, five-year figures ${r.years}, funds ${r.funds}, registrations ${r.registrations}, failed ${r.failed.length}`);
   r.failed.slice(0, 10).forEach(f => console.log(f));
 }

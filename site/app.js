@@ -1,4 +1,8 @@
-import {getFollows, toggleFollow, getHoldings, saveHoldings, saveFollows} from './store.js';
+import {getFollows, toggleFollow, getHoldings, saveHoldings, saveFollows, getSold, saveSold, practising} from './store.js';
+import {discover} from './discover.js';
+import {warningCard, about, deepDive, practiceSwitch, portfolioTools} from './tools.js';
+import {eventLabels} from './events.js';
+import {CALENDAR} from './insight.js';
 import {makeBackup, readBackup} from './backup.js';
 import {overlap} from './overlap.js';
 import {fetchQuotes, getKey, setKey, getQuotes, saveQuotes} from './quotes.js';
@@ -32,7 +36,7 @@ const newsList = (items, empty, isNew = () => false) => !items.length ? el('p', 
       ...a.tickers.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))))));
 
 const filingList = (items, isNew = () => false) => !items.length ? el('p', {className:'empty', textContent:t('No recent filings.')}) :
-  el('ul', {className:'list'}, ...items.map(f => el('li', {}, isNew(f.url) ? badge() : null, link(f.url, `${f.prefix ?? ''}${t(f.label)} (${f.form})`),
+  el('ul', {className:'list'}, ...items.map(f => el('li', {}, isNew(f.url) ? badge() : null, link(f.url, `${f.prefix ?? ''}${eventLabels(f.items).map(x => t(x)).join(', ') || t(f.label)} (${f.form})`),
     el('div', {className:'meta', textContent:f.date}))));
 
 function followButton(ticker) {
@@ -102,6 +106,48 @@ function versus(x, y) {
     el('p', {className:'meta', textContent:t('From SEC filings. Companies end their quarters on different days. This is not a recommendation.')})];
 }
 
+const mineList = () => [...new Set([...getFollows(), ...getHoldings(true).filter(h => !h.kind).map(h => h.ticker)])];
+// What the other page files need from this one.
+const ui = () => ({el, link, json, day, usd, money, shown, bars, render, companies, figures, dividends, etfs, news:news.items, mine:mineList(),
+  today:new Date().toLocaleDateString('sv-SE'), currency:showCurrency(), shownRate:rate(showCurrency())});
+
+async function today() {
+  const mine = mineList(), {today:now} = ui();
+  const weekAhead = new Date(Date.now() + 7 * 86400000).toLocaleDateString('sv-SE'), since = new Date(Date.now() - 4 * 86400000).toLocaleDateString('sv-SE');
+  const reports = mine.map(x => companies.find(c => c.ticker === x)).filter(c => c?.next && c.next >= now && c.next <= weekAhead);
+  const events = CALENDAR.filter(e => e.date >= now && e.date <= weekAhead);
+  const filed = (await Promise.all(mine.slice(0, 40).map(async ticker => {
+    const d = await json(`data/filings/${encodeURIComponent(ticker)}.json`).catch(() => null);
+    return (d?.items ?? []).filter(f => f.date >= since).map(f => ({...f, prefix:`${ticker}: `}));
+  }))).flat().sort((a, b) => b.date.localeCompare(a.date));
+  const due = [...reports.map(c => ({date:c.next, what:t('{ticker} report (estimated)', {ticker:c.ticker})})), ...events.map(e => ({date:e.date, what:t(e.what)}))].sort((a, b) => a.date.localeCompare(b.date));
+  return [el('h1', {textContent:t('Your briefing')}), el('p', {className:'meta', textContent:day(now)}),
+    el('h2', {textContent:t('Coming this week')}),
+    due.length ? el('ul', {className:'list'}, ...due.map(e => el('li', {className:'line2'}, el('strong', {textContent:day(e.date)}), el('span', {textContent:e.what})))) : el('p', {className:'empty', textContent:t('Nothing coming up.')}),
+    !mine.length ? el('p', {className:'empty', textContent:t('Follow a stock or add it to your portfolio and its news shows up here. Your list stays in this browser.')}) : null,
+    mine.length ? el('h2', {textContent:t('Filed in the last few days')}) : null, mine.length ? filingList(filed) : null,
+    mine.length ? el('h2', {textContent:t('Headlines')}) : null, mine.length ? newsList(news.items.filter(a => a.tickers.some(x => mine.includes(x))).slice(0, 10), t('No headlines for your stocks in the last update.')) : null];
+}
+
+// A list of tickers someone sent you.
+function sharedList(text) {
+  const found = text.split(',').map(x => companies.find(c => c.ticker === x)).filter(Boolean).slice(0, 50);
+  const all = el('button', {type:'button', textContent:t('Follow all of these')});
+  all.onclick = () => { saveFollows([...new Set([...getFollows(), ...found.map(c => c.ticker)])]); location.hash = '#/following'; };
+  return [el('h1', {textContent:t('A list shared with you')}),
+    found.length ? el('ul', {className:'list'}, ...found.map(c => el('li', {}, el('a', {className:'tag', href:`#/${c.etf ? 'etf' : 'stock'}/${c.ticker}`, textContent:c.ticker}), ` ${c.name}`))) : el('p', {className:'empty', textContent:t('Nothing here yet.')}),
+    found.length ? all : null];
+}
+
+function shareButton(tickers) {
+  const b = el('button', {type:'button', textContent:t('Share this list')});
+  b.onclick = () => {
+    const url = `${location.origin}/#/shared/${tickers.join(',')}`;
+    (navigator.share ? navigator.share({url}) : navigator.clipboard.writeText(url).then(() => b.textContent = t('Link copied. Friends also need an invite code.'))).catch(() => {});
+  };
+  return b;
+}
+
 async function stock(ticker) {
   const c = companies.find(x => x.ticker === ticker);
   if (!c) return [el('p', {textContent:t('Stock not found. Try the search.')})];
@@ -110,11 +156,13 @@ async function stock(ticker) {
   const insiders = c.hasFilings ? await json(`data/insiders/${c.ticker}.json`).then(d => d.items).catch(() => null) : null;
   return [
     el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), followButton(c.ticker)),
+    about(ui(), c), warningCard(ui(), c),
     comparePicker(c.ticker),
     chart(c.ticker),
     el('h2', {textContent:t('How the business is doing')}), resultsCard(c),
     c.next ? el('p', {}, t('Next report expected around {date}. An estimate from past reports, not an announced date.', {date:day(c.next)})) : null,
     dividendOf(c) ? el('p', {}, t('Dividends declared: {sum} per share in the year to {date}. A later stock split would change this.', {sum:usd(dividendOf(c).dps), date:day(dividendOf(c).end)})) : null,
+    ...await deepDive(ui(), c),
     el('h2', {textContent:t('Insiders buying and selling')}), insiderList(insiders),
     el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.includes(c.ticker)), t('No headlines for this stock in the last update.')),
     el('h2', {textContent:t('Company filings')}),
@@ -204,7 +252,7 @@ function unseen(urls) {
 }
 
 async function following() {
-  const follows = [...new Set([...getFollows(), ...getHoldings().filter(h => !h.kind).map(h => h.ticker)])];
+  const follows = mineList();
   if (!follows.length) return [el('h1', {textContent:t('My stocks')}), el('p', {className:'empty', textContent:t('Follow a stock or add it to your portfolio and its news shows up here. Your list stays in this browser.')})];
   const recent = await Promise.all(follows.map(async ticker => {
     const d = await json(`data/filings/${encodeURIComponent(ticker)}.json`).catch(() => null);
@@ -216,6 +264,7 @@ async function following() {
   return [
     el('h1', {textContent:t('My stocks')}),
     el('div', {className:'chips'}, ...follows.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))),
+    el('div', {className:'chips'}, el('a', {className:'tag', href:'#/today', textContent:t('Your briefing')}), shareButton(follows)),
     ...reportingSoon(follows),
     el('h2', {textContent:t('News')}), newsList(mine, t('No headlines for your stocks in the last update.'), isNew),
     el('h2', {textContent:t('Latest filings')}), filingList(filed, isNew)
@@ -412,7 +461,7 @@ function buildForm() {
 function backupCard() {
   const save = el('button', {type:'button', textContent:t('Save backup')});
   save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(), getFollows(), showCurrency())], {type:'application/json'}));
+    const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(true), getFollows(), showCurrency(), getSold(true))], {type:'application/json'}));
     el('a', {href:url, download:'yxwatch-backup.json'}).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
@@ -423,7 +472,7 @@ function backupCard() {
     file.value = '';
     if (!data) return note.textContent = t('That file is not a YXWatch backup.');
     if (getHoldings().length && !confirm(t('Replace the portfolio and followed stocks in this browser with the backup?'))) return;
-    saveHoldings(data.holdings); saveFollows(data.follows); render();
+    saveHoldings(data.holdings, true); saveSold(data.sold, true); saveFollows(data.follows); render();
   };
   const load = el('button', {type:'button', textContent:t('Restore backup')});
   load.onclick = () => file.click();
@@ -475,7 +524,19 @@ function editForm(holdings, i) {
     if (!a || !b) return bad();
     save(addBuy(h, a, b));
   };
-  return el('div', {className:'edit add'}, el('strong', {textContent:t('Bought more?')}), add, el('strong', {textContent:t('Fix a mistake')}), fix, error);
+  const [soldRow, soldShares] = field(t('Amount sold')), [forRow, soldAt] = field(t('At price ({cur})', {cur}));
+  const sell = el('form', {className:'pair'}, soldRow, forRow, el('button', {type:'submit', textContent:t('Record sale')}));
+  sell.onsubmit = e => {
+    e.preventDefault();
+    const a = parseNumber(soldShares.value), b = parseNumber(soldAt.value);
+    if (!a || !b) return bad();
+    if (a > h.shares * 1.000001) return error.textContent = t('That is more than you hold.');
+    saveSold([...getSold(), {ticker:h.ticker, shares:Math.min(a, h.shares), buy:h.buy, sell:b, currency:cur, date:new Date().toLocaleDateString('sv-SE')}]);
+    editing = null;
+    saveHoldings(h.shares - a < 1e-6 ? holdings.filter((_, j) => j !== i) : holdings.map((x, j) => j === i ? {...h, shares:h.shares - a} : x));
+    render();
+  };
+  return el('div', {className:'edit add'}, el('strong', {textContent:t('Bought more?')}), add, el('strong', {textContent:t('Sold some?')}), sell, el('strong', {textContent:t('Fix a mistake')}), fix, error);
 }
 
 function currencyPicker() {
@@ -496,9 +557,9 @@ function portfolio() {
   refreshHeld(holdings);
   refreshQuotes(holdings);
   const today = new Date().toLocaleDateString('sv-SE');
-  let points = getHistory();
+  let points = practising() ? [] : getHistory();
   // Waits for the euro rate and fresh prices, so a half-loaded total is never saved.
-  if (complete(s, today)) saveHistory(points = addPoint(points, {d:today, v:Math.round(s.value * 100) / 100, c:Math.round(s.cost * 100) / 100}));
+  if (!practising() && complete(s, today)) saveHistory(points = addPoint(points, {d:today, v:Math.round(s.value * 100) / 100, c:Math.round(s.cost * 100) / 100}));
   const income = yearlyDividends(s.rows, x => dividendOf(companies.find(c => c.ticker === x))?.dps);
   addForm ??= buildForm();
 
@@ -551,12 +612,14 @@ function portfolio() {
     coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
     income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:shown(income.total)})) : null,
-    s.rows.length ? el('h2', {textContent:t('Over time')}) : null, s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
+    s.rows.length && !practising() ? el('h2', {textContent:t('Over time')}) : null, practising() ? null : s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
     ...breakdown(s.rows),
     el('h2', {textContent:t('Add a holding')}), addForm,
+    practiceSwitch(ui()),
+    ...portfolioTools(ui(), s.rows),
     el('h2', {textContent:t('Stock prices')}), keyCard(),
-    el('h2', {textContent:t('Backup')}), backupCard(),
-    el('h2', {textContent:t('iPhone widget')}), widgetCard(),
+    practising() ? null : el('h2', {textContent:t('Backup')}), practising() ? null : backupCard(),
+    practising() ? null : el('h2', {textContent:t('iPhone widget')}), practising() ? null : widgetCard(),
     el('p', {className:'meta', textContent:t('Crypto prices load by themselves. Stock and ETF prices need your own Finnhub key, or type them next to the holding. Your holdings stay in this browser.')})
   ];
 }
@@ -572,6 +635,7 @@ async function render() {
   const mine = ++turn;
   const [, page = '', arg = ''] = location.hash.split('/');
   const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decodeURIComponent(arg)) : page === 'stock' ? await stock(decodeURIComponent(arg)) : page === 'following' ? await following()
+    : page === 'discover' ? await discover(ui(), arg) : page === 'today' ? await today() : page === 'shared' ? sharedList(decodeURIComponent(arg))
     : page === 'compare' ? versus(decodeURIComponent(arg), decodeURIComponent(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
     : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
        newsList(news.items, t('No market headlines right now.')),
@@ -581,7 +645,7 @@ async function render() {
   const typing = view.contains(document.activeElement) ? document.activeElement : null;
   view.replaceChildren(...nodes.filter(Boolean));
   if (typing?.isConnected) typing.focus();
-  document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === (page === 'etf' ? 'etfs' : page || 'market')));
+  document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === (page === 'etf' ? 'etfs' : page === 'today' ? 'discover' : page || 'market')));
 }
 
 q.addEventListener('input', () => {
@@ -614,6 +678,7 @@ try {
   const listed = new Set(etfs.map(e => e.ticker));
   companies = [...etfs.map(e => ({ticker:e.ticker, name:e.name, etf:true})), ...companies.filter(c => !listed.has(c.ticker))];
   render();
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
 } catch {
   view.textContent = t('News could not be loaded. Please try again in a few minutes.');
 }

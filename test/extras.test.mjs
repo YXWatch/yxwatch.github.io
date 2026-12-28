@@ -7,8 +7,8 @@ import {parseNport} from '../scripts/etfs.mjs';
 
 test('a backup round-trips, and junk is refused', () => {
   const holdings = [{ticker:'A', buy:1, shares:2, price:null}];
-  assert.deepEqual(readBackup(makeBackup(holdings, ['NVDA'])), {holdings, follows:['NVDA']});
-  assert.deepEqual(readBackup(JSON.stringify({app:'yxwatch', holdings:[...holdings, {ticker:'X'}], follows:[1, 'B']})), {holdings, follows:['B']});
+  assert.deepEqual(readBackup(makeBackup(holdings, ['NVDA'])), {holdings, follows:['NVDA'], sold:[]});
+  assert.deepEqual(readBackup(JSON.stringify({app:'yxwatch', holdings:[...holdings, {ticker:'X'}], follows:[1, 'B']})), {holdings, follows:['B'], sold:[]});
   for (const bad of ['', '{}', '[1]', 'nope']) assert.equal(readBackup(bad), null, bad);
 });
 

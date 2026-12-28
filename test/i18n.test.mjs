@@ -5,7 +5,7 @@ import {DE, t} from '../site/i18n.js';
 
 test('every text in the site has a German version', async () => {
   const missing = [];
-  for (const file of ['app.js', 'results.js'])
+  for (const file of ['app.js', 'results.js', 'discover.js', 'tools.js'])
     for (const m of (await readFile(new URL(`../site/${file}`, import.meta.url), 'utf8')).matchAll(/\bt\((?:[\w.]+ (?:===|>) \d+ \? |[\w.]+ \? )?'((?:[^'\\]|\\.)*)'/g))
       if (!(m[1] in DE)) missing.push(m[1]);
   const html = await readFile(new URL('../site/index.html', import.meta.url), 'utf8');
@@ -17,4 +17,12 @@ test('German entries keep the same placeholders, and English is left as written'
   const holes = s => (s.match(/\{\w+\}/g) ?? []).sort().join();
   assert.deepEqual(Object.entries(DE).filter(([en, de]) => holes(en) !== holes(de)), []);
   assert.equal(t('Now {price}', {price:'$1'}), 'Now $1');
+});
+
+test('texts picked from lists have German versions too', async () => {
+  const {ITEMS, WARNINGS} = await import('../site/events.js');
+  const {TERMS, CALENDAR, health} = await import('../site/insight.js');
+  const checks = health([{sales:1}, {sales:2, profit:1, cashflow:1, cash:2, debt:1}]).map(x => x[0]);
+  const used = [...Object.values(ITEMS), ...Object.values(WARNINGS), ...TERMS.flat(), ...CALENDAR.map(e => e.what), ...checks];
+  assert.deepEqual(used.filter(x => !(x in DE)), []);
 });
