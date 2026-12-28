@@ -76,3 +76,4 @@ button[aria-pressed=true]{border-color:currentColor}
 .bar>span:first-child{min-width:0;overflow-wrap:anywhere}
 .add>ul:empty,.add>div:empty{display:none}
 .tabs{display:flex;gap:6px;margin:8px 0 16px;border-bottom:1px solid var(--line)}.tabs a{padding:8px 12px;color:var(--dim);text-decoration:none;border-bottom:2px solid transparent}.tabs a.on{color:inherit;border-color:var(--accent);font-weight:600}
+button.mute{font-size:.75rem;padding:.1rem .5rem;opacity:.65;font-weight:normal}

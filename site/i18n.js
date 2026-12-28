@@ -23,6 +23,12 @@ export function place(name) {
 }
 
 export const DE = {
+"Hide this site": "Seite ausblenden",
+"Hide {source}": "{source} ausblenden",
+"Hidden sites (tap to show again):": "Ausgeblendete Seiten (zum Einblenden antippen):",
+"Add dates to your calendar": "Termine in den Kalender übernehmen",
+"{n} dates: estimated report days of your stocks and Fed decision days. The file does not update itself.": "{n} Termine: geschätzte Berichtstage deiner Aktien und Zinsentscheide der US-Notenbank. Die Datei aktualisiert sich nicht von selbst.",
+"About {n}% a year since you bought it.": "Seit dem Kauf etwa {n} % pro Jahr.",
 "Market": "Markt",
 "ETFs": "ETFs",
 "My stocks": "Meine Aktien",

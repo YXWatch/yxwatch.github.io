@@ -75,6 +75,17 @@ const TIPS = [
 
 export const isMarketNews = a => !TIPS.some(r => r.test(a.title)) && (a.tickers.length > 0 || MARKET.test(a.title));
 
+// The same rules for German headlines.
+const MARKET_DE = /aktie|börse|\b(dax|mdax|wall street|nasdaq|dow jones)\b|s&p ?500|quartalszahlen|anleger|notenbank|zinsentscheid|leitzins/i;
+const TIPS_DE = [
+  /\b(jetzt|noch) (noch )?(kaufen|verkaufen|einsteigen)\b/i, /\bkaufen oder verkaufen\b/i, /aktientipp|kaufempfehlung/i,
+  /(?<!\p{L})wer (vor|damals|in) .*(investiert|gekauft|angelegt)/iu, /\bso viel .*(hätte|gewinn|verlust|investment|wert)/i,
+  /\btop[- ]?aktien\b/i, /\b\d+ .*aktien\b.*\b(kaufen|depot|dividende)/i,
+];
+export const isMarketNewsDe = a => !TIPS_DE.some(r => r.test(a.title)) && (a.tickers.length > 0 || MARKET_DE.test(a.title));
+// German writes decimals with a comma, which GDELT also splits.
+export const cleanTitleDe = t => cleanTitle(t.replace(/(\d) , (\d)/g, '$1,$2').replace(/(\d) %/g, '$1%'));
+
 // The European Central Bank's daily reference rate.
 export function parseRate(xml) {
   const date = xml.match(/time=['"](\d{4}-\d\d-\d\d)['"]/)?.[1];

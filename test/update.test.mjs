@@ -44,7 +44,7 @@ test('retries a rate-limited news search', async () => {
   let calls = 0;
   const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? (++calls < 3 ? bad : ok(news)) : ok(filings);
   const r = await run({...base,fetchImpl,outDir:await dir(),now:new Date('2026-12-27T12:00:00Z')});
-  assert.equal(calls, 3);
+  assert.equal(calls, 4); // two refused, then English and German
   assert.deepEqual(r, {news:1,filings:1,insiders:0,etfs:0,results:0, years:0, funds:0, registrations:0,failed:[]});
 });
 
@@ -77,4 +77,13 @@ test('writes company results and keeps earlier ones when SEC frames fail', async
   const down = async u => u.startsWith('https://site.test/') ? (u.endsWith('results.json') ? ok(saved) : bad) : u.includes('company_tickers') ? ok(companies) : bad;
   await run({...base,fetchImpl:down,outDir,previousBase:'https://site.test/data',now:new Date('2026-12-27T12:00:00Z')});
   assert.deepEqual(await read(outDir,'results.json'), saved);
+});
+
+test('writes German headlines to their own file', async () => {
+  const outDir = await dir();
+  const german = {articles:[{url:'https://b.de/1', title:'DAX steigt deutlich', domain:'b.de', seendate:'20261227T100000Z'}]};
+  const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('sourcelang%3Agerman') ? ok(german) : u.includes('gdelt') ? ok(news) : ok(filings);
+  await run({...base, fetchImpl, outDir, now:new Date('2026-12-27T12:00:00Z')});
+  assert.equal((await read(outDir,'news-de.json')).items[0].title, 'DAX steigt deutlich');
+  assert.equal((await read(outDir,'news.json')).items[0].title, 'Apple rises');
 });

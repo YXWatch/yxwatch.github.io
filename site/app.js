@@ -14,13 +14,14 @@ import {loadCoins, fetchLive} from './crypto.js';
 import {describe} from './results.js';
 import {searchCompanies, searchAssets} from './search.js';
 import {t, place, number, lang, setLang, locale} from './i18n.js';
-import {fxParts, addLot} from './yours.js';
+import {fxParts, addLot, yearly} from './yours.js';
+import {icsFile, stockEvents} from './ics.js';
 import {splitCards, noteCards, fxLine, fxSummary, crowded, timelineCard, yearsNeeded, benchmarkCard} from './yours-ui.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
 const results = document.querySelector('#results');
-let companies = [], news = {items:[]}, latest = {items:[]}, figures = {}, dividends = {}, fx = null, coins = [], live = {}, addForm = null, etfs = [];
+let companies = [], news = {items:[]}, allNews = [], latest = {items:[]}, figures = {}, dividends = {}, fx = null, coins = [], live = {}, addForm = null, etfs = [];
 
 // All outside text goes in through textContent, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -33,10 +34,20 @@ const when = iso => iso ? new Date(iso).toLocaleString(locale(), {day:'numeric',
 const json = async url => { const r = await fetch(url, {cache:'no-cache'}); if (!r.ok) throw new Error(r.status); return r.json(); };
 
 const badge = () => el('span', {className:'new', textContent:t('New')});
+// News sites you chose not to see, kept in this browser.
+const mutedSources = () => { try { const list = JSON.parse(localStorage.getItem('yx.muted')); return Array.isArray(list) ? list : []; } catch { return []; } };
+function mute(list) {
+  write('yx.muted', JSON.stringify(list));
+  news.items = allNews.filter(a => !list.includes(a.source));
+  render();
+}
+const muteButton = source => { const b = el('button', {type:'button', className:'mute', textContent:t('Hide this site'), title:t('Hide {source}', {source})}); b.onclick = () => mute([...mutedSources(), source]); return b; };
+const mutedList = () => !mutedSources().length ? null : el('div', {className:'chips'}, el('span', {className:'meta', textContent:t('Hidden sites (tap to show again):')}),
+  ...mutedSources().map(source => { const b = el('button', {type:'button', className:'mute', textContent:source}); b.onclick = () => mute(mutedSources().filter(x => x !== source)); return b; }));
 const newsList = (items, empty, isNew = () => false) => !items.length ? el('p', {className:'empty', textContent:empty}) :
   el('ul', {className:'list'}, ...items.map(a => el('li', {}, isNew(a.url) ? badge() : null, link(a.url, a.title),
     el('div', {className:'meta'}, el('span', {textContent:`${a.source} · ${when(a.time)}`}),
-      ...a.tickers.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))))));
+      ...a.tickers.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x})), a.source ? muteButton(a.source) : null))));
 
 const filingList = (items, isNew = () => false) => !items.length ? el('p', {className:'empty', textContent:t('No recent filings.')}) :
   el('ul', {className:'list'}, ...items.map(f => el('li', {}, isNew(f.url) ? badge() : null, link(f.url, `${f.prefix ?? ''}${eventLabels(f.items).map(x => t(x)).join(', ') || t(f.label)} (${f.form})`),
@@ -126,6 +137,19 @@ const mineList = () => [...new Set([...getFollows(), ...getHoldings(true).filter
 const ui = () => ({el, link, json, day, usd, money, shown, bars, render, companies, figures, dividends, etfs, news:news.items, mine:mineList(),
   today:new Date().toLocaleDateString('sv-SE'), hidden:hidden(), currency:showCurrency(), shownRate:rate(showCurrency())});
 
+// Report days of your stocks and Fed decision days, as a file for your calendar.
+function calendarButton(tickers) {
+  const events = stockEvents(tickers.map(x => companies.find(c => c.ticker === x)).filter(Boolean), CALENDAR, new Date().toLocaleDateString('sv-SE'), t);
+  if (!events.length) return null;
+  const b = el('button', {type:'button', textContent:t('Add dates to your calendar')});
+  b.onclick = () => {
+    const url = URL.createObjectURL(new Blob([icsFile(events)], {type:'text/calendar'}));
+    el('a', {href:url, download:'yxwatch.ics'}).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  return el('div', {}, b, el('p', {className:'meta', textContent:t('{n} dates: estimated report days of your stocks and Fed decision days. The file does not update itself.', {n:events.length})}));
+}
+
 async function today() {
   const mine = mineList(), {today:now} = ui();
   const weekAhead = new Date(Date.now() + 7 * 86400000).toLocaleDateString('sv-SE'), since = new Date(Date.now() - 4 * 86400000).toLocaleDateString('sv-SE');
@@ -139,6 +163,7 @@ async function today() {
   return [el('h1', {textContent:t('Your briefing')}), el('p', {className:'meta', textContent:day(now)}),
     el('h2', {textContent:t('Coming this week')}),
     due.length ? el('ul', {className:'list'}, ...due.map(e => el('li', {className:'line2'}, el('strong', {textContent:day(e.date)}), el('span', {textContent:e.what})))) : el('p', {className:'empty', textContent:t('Nothing coming up.')}),
+    calendarButton(mine),
     !mine.length ? el('p', {className:'empty', textContent:t('Follow a stock or add it to your portfolio and its news shows up here. Your list stays in this browser.')}) : null,
     mine.length ? el('h2', {textContent:t('Filed in the last few days')}) : null, mine.length ? filingList(filed) : null,
     mine.length ? el('h2', {textContent:t('Headlines')}) : null, mine.length ? newsList(news.items.filter(a => a.tickers.some(x => mine.includes(x))).slice(0, 10), t('No headlines for your stocks in the last update.')) : null,
@@ -281,6 +306,7 @@ async function following() {
     el('div', {className:'chips'}, ...follows.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))),
     el('div', {className:'chips'}, el('a', {className:'tag', href:'#/today', textContent:t('Your briefing')}), shareButton(follows)),
     ...reportingSoon(follows),
+    calendarButton(follows),
     el('h2', {textContent:t('News')}), newsList(mine, t('No headlines for your stocks in the last update.'), isNew),
     el('h2', {textContent:t('Latest filings')}), filingList(filed, isNew)
   ];
@@ -627,6 +653,7 @@ function portfolio(arg) {
       ...changes(r.quote),
       !r.kind && r.quote ? link('https://finnhub.io/', t('Price from Finnhub')) : null,
       r.kind === 'crypto' && r.quote ? link('https://www.coingecko.com/', 'Powered by CoinGecko') : null,
+      yearly(r, new Date().toLocaleDateString('sv-SE')) === null ? null : el('span', {textContent:t('About {n}% a year since you bought it.', {n:number(yearly(r, new Date().toLocaleDateString('sv-SE')))})}),
       fxParts(r, showCurrency(), past, ratesNow()) ? fxLine(cards, fxParts(r, showCurrency(), past, ratesNow())) : null,
       r.note ? el('span', {className:'note', textContent:`${t('Why you bought:')} ${r.note.text}`}) : null,
       c && !r.etf ? el('span', {textContent:describe(resultsOf(c)).join(' · ') || t('No company results available.')}) : null,
@@ -700,6 +727,7 @@ async function render() {
     : page === 'discover' ? await discover(ui(), arg) : page === 'today' ? await today() : page === 'shared' ? sharedList(decode(arg))
     : page === 'compare' ? versus(decode(arg), decode(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio(arg) : page === 'privacy' ? privacy()
     : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
+       mutedList(),
        newsList(news.items, t('No market headlines right now.')),
        el('h2', {textContent:t('Latest company filings')}),
        filingList(latest.items.map(f => ({...f, prefix:`${f.ticker} · ${f.name}: `})))];
@@ -743,6 +771,12 @@ try { localStorage.removeItem('yx.pricekey'); localStorage.removeItem('yx.quotes
 
 try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);
+  if (lang === 'de') {
+    const german = await json('data/news-de.json').then(d => d.items).catch(() => []);
+    news.items = [...news.items, ...german].sort((a, b) => b.time.localeCompare(a.time));
+  }
+  allNews = news.items;
+  news.items = allNews.filter(a => !mutedSources().includes(a.source));
   latest = await json('data/latest.json').catch(() => latest);
   splits = await json('data/splits.json').catch(() => splits);
   benchmark = await json('data/benchmark.json').catch(() => benchmark);

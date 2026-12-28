@@ -1,7 +1,7 @@
 import {mkdir,writeFile, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate,parseHistory} from './lib.mjs';
+import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews, isMarketNewsDe, cleanTitleDe,parseRate,parseHistory} from './lib.mjs';
 import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
 import {updateBenchmark} from './benchmark.mjs';
@@ -56,29 +56,37 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   // The SEC list is roughly ordered by company size.
   const top = [...companies.slice(0, limit), ...companies.slice(limit).filter(c => EXTRA.includes(c.ticker))];
 
-  const params = new URLSearchParams({query:`${QUERY} sourcelang:english sourcecountry:US`, mode:'artlist', format:'json', maxrecords:'250', timespan:'1d', sort:'datedesc'});
-  const newsUrl = `https://api.gdeltproject.org/api/v2/doc/doc?${params}`;
-  const before = failed.length;
-  let found = await get(newsUrl);
-  for (const ms of RETRY_WAITS) {
-    if (found) break;
-    failed.length = before; // only the last attempt is reported
-    await wait(ms);
-    found = await get(newsUrl);
-  }
-  if (found) failed.length = before;
-
+  // GDELT searches its English translation of every article, so one query finds both languages.
+  const search = async where => {
+    const url = `https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({query:`${QUERY} ${where}`, mode:'artlist', format:'json', maxrecords:'250', timespan:'1d', sort:'datedesc'})}`;
+    const before = failed.length;
+    let found = await get(url);
+    for (const ms of RETRY_WAITS) {
+      if (found) break;
+      failed.length = before; // only the last attempt is reported
+      await wait(ms);
+      found = await get(url);
+    }
+    if (found) failed.length = before;
+    return found;
+  };
   // Keep a few days of headlines, so one refused search does not empty the page.
   const cutoff = new Date(now - KEEP_MS).toISOString();
-  const seen = new Set();
-  const items = [...parseArticles(found), ...((await previous('news.json'))?.items ?? [])]
-    .filter(a => a.time >= cutoff && !seen.has(a.title.toLowerCase()) && seen.add(a.title.toLowerCase()))
-    .sort((a, b) => b.time.localeCompare(a.time))
-    .slice(0, 200)
-    .map(a => ({...a, title:cleanTitle(a.title)}))
-    .map(a => ({...a, tickers:tagTickers(a.title, top)}))
-    .filter(isMarketNews);
-  await save('news.json', {updated:now.toISOString(), items});
+  const headlines = async (file, found, clean, keep) => {
+    const seen = new Set();
+    const list = [...parseArticles(found), ...((await previous(file))?.items ?? [])]
+      .filter(a => a.time >= cutoff && !seen.has(a.title.toLowerCase()) && seen.add(a.title.toLowerCase()))
+      .sort((a, b) => b.time.localeCompare(a.time))
+      .slice(0, 200)
+      .map(a => ({...a, title:clean(a.title)}))
+      .map(a => ({...a, tickers:tagTickers(a.title, top)}))
+      .filter(keep);
+    await save(file, {updated:now.toISOString(), items:list});
+    return list;
+  };
+  const items = await headlines('news.json', await search('sourcelang:english sourcecountry:US'), cleanTitle, isMarketNews);
+  await wait(6000); // GDELT allows one search every few seconds
+  await headlines('news-de.json', await search('sourcelang:german'), cleanTitleDe, isMarketNewsDe);
 
   const lastList = await previous('companies.json');
   const lastCountry = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.country]));

@@ -45,6 +45,14 @@ export function fxParts(row, shown, history, now) {
   return {share, currency, total:share + currency, home};
 }
 
+// The gain as a rate per year, once the money has been in for at least a year on average.
+export function yearly(row, today) {
+  const lots = lotsOf(row), all = lots.reduce((s, l) => s + l.cost, 0);
+  if (row.percent === null || row.percent === undefined || !all || lots.some(l => !l.date)) return null;
+  const days = lots.reduce((s, l) => s + (Date.parse(today) - Date.parse(l.date)) * l.cost, 0) / all / DAY;
+  return days >= 365 ? (Math.pow(1 + row.percent / 100, 365 / days) - 1) * 100 : null;
+}
+
 export const noteDue = (h, today) => {
   const since = h.note?.seen ?? h.date ?? h.added;
   return Boolean(h.note?.text && since) && Date.parse(today) - Date.parse(since) >= 183 * DAY;
