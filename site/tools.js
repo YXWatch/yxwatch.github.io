@@ -68,7 +68,7 @@ export async function deepDive(ctx, c) {
       fill.style.width = `${Math.abs(y[field] ?? 0) / top * 100}%`;
       const shown = field === 'dps' ? (y.dps === undefined ? '–' : `$${number(y.dps, 2)}`)
         : field === 'shares' ? (y.shares === undefined ? '–' : y.shares.toLocaleString(locale(), {notation:'compact', maximumFractionDigits:2})) : big(y[field]);
-      return el('div', {className:'bar'}, el('span', {textContent:String(y.year)}), el('span', {}, fill), el('span', {textContent:shown}));
+      return el('div', {className:'bar year'}, el('span', {textContent:String(y.year)}), el('span', {}, fill), el('span', {textContent:shown}));
     }));
   };
   const near = similar(companies, c);
@@ -76,7 +76,7 @@ export async function deepDive(ctx, c) {
   const marginCard = !kept.length ? null : el('div', {className:'card'}, el('strong', {textContent:t('Profit margin: what is left of each 100 in sales')}), ...kept.map(x => {
     const fill = el('i', {className:x.margin < 0 ? 'neg' : ''});
     fill.style.width = `${Math.min(100, Math.abs(x.margin) / widest * 100)}%`;
-    return el('div', {className:'bar'}, el('span', {textContent:String(x.year)}), el('span', {}, fill), el('span', {textContent:`${x.margin < 0 ? '−' : ''}${number(Math.abs(x.margin))}%`}));
+    return el('div', {className:'bar year'}, el('span', {textContent:String(x.year)}), el('span', {}, fill), el('span', {textContent:`${x.margin < 0 ? '−' : ''}${number(Math.abs(x.margin))}%`}));
   }));
   return [
     quarterChange(ctx, ctx.figures[Number(c.cik)]),
