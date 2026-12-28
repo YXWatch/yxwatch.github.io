@@ -1,7 +1,7 @@
 import {mkdir,writeFile, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate} from './lib.mjs';
+import {parseTickers,parseFilings,parseArticles,tagTickers,cleanTitle,isMarketNews,parseRate,parseHistory} from './lib.mjs';
 import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
 import {updateInsiders} from './insiders.mjs';
@@ -10,7 +10,8 @@ import {warnings, framesFor, buildYears} from './company.mjs';
 import {updateFunds, parseRegistrations} from './funds.mjs';
 import {sector} from '../site/sectors.js';
 import {DIVIDENDS,years,buildDividends} from './dividends.mjs';
-import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
+import {SALES,PROFIT,quarters,buildResults,freshResults} from './results.mjs';
+import {SPLIT_TAG, splitPeriods, buildSplits, mergeSplits} from './splits.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
 const QUERY = '("stock market" OR "Wall Street" OR "stock price" OR "quarterly earnings" OR "shares rose" OR "shares fell")';
@@ -112,10 +113,6 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   }
   recent.sort((a, b) => b.date.localeCompare(a.date));
   await save('latest.json', {items:recent.slice(0, 60)});
-  // A small file for the notification job: it has very little computing time.
-  const fresh = new Date(now - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  await save('feed.json', {filings:recent.filter(f => f.date >= fresh).slice(0, 600).map(({name, ...f}) => f),
-    next:Object.fromEntries(top.filter(c => c.next).map(c => [c.ticker, c.next]))});
   await save('companies.json', companies);
   await save('insiders.json', trades);
 
@@ -127,9 +124,25 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   }
   // Keep the earlier figures where a request failed this time.
   const results = (await previous('results.json')) ?? {};
+  const earlier = {...results};
   for (const [cik, r] of Object.entries(buildResults(frames, q, new Set(companies.map(c => Number(c.cik))))))
     if (!results[cik] || r.end >= results[cik].end) results[cik] = r;
   await save('results.json', results);
+  // A small file for the notification job: it has very little computing time.
+  const fresh = new Date(now - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await save('feed.json', {filings:recent.filter(f => f.date >= fresh).slice(0, 600).map(({name, ...f}) => f),
+    next:Object.fromEntries(top.filter(c => c.next).map(c => [c.ticker, c.next])),
+    results:freshResults(earlier, results, top, (await previous('feed.json'))?.results ?? {}, now)});
+
+  const splitFrames = [];
+  for (const period of splitPeriods(now)) {
+    await wait(150);
+    // A quarter nobody has reported in yet answers 404, which is not a failure.
+    const before = failed.length;
+    const json = await get(`https://data.sec.gov/api/xbrl/frames/us-gaap/${SPLIT_TAG}/pure/${period}.json`, {headers});
+    if (json?.data) splitFrames.push(json.data); else if (failed[before]?.startsWith('404 ')) failed.length = before;
+  }
+  await save('splits.json', mergeSplits((await previous('splits.json')) ?? {}, buildSplits(splitFrames, companies)));
 
   const paid = {}, lastYears = years(now);
   for (const tag of DIVIDENDS) for (const year of lastYears) {
@@ -150,6 +163,14 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   if (!fx) failed.push('no exchange rate from the ECB');
   fx ??= await previous('fx.json');
   if (fx) await save('fx.json', fx);
+
+  // Rates of earlier days, one file per year, for the share-price or exchange-rate split.
+  const past = parseHistory((await getText('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml')) ?? '');
+  await mkdir(path.join(outDir, 'fxhist'), {recursive:true});
+  for (let year = 1999; year <= now.getUTCFullYear(); year++) {
+    const days = past[year] ?? await previous(`fxhist/${year}.json`);
+    if (days) await save(`fxhist/${year}.json`, days);
+  }
   const annual = {};
   for (const key of framesFor(now)) {
     await wait(150);

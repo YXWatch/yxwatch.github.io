@@ -37,3 +37,15 @@ export function buildResults(frames, q, ciks) {
   }
   return out;
 }
+
+// Results that arrived in the last three days, for the notifications. seen: when we first had them.
+export function freshResults(before, now, companies, last, time) {
+  const out = {};
+  const limit = new Date(time - 3 * 86400000).toISOString();
+  for (const c of companies) {
+    const r = now[Number(c.cik)], old = before[Number(c.cik)];
+    if (r && old && r.end > old.end) out[c.ticker] = {end:r.end, sales:r.sales, profit:r.profit, seen:time.toISOString()};
+    else if (last[c.ticker]?.seen >= limit) out[c.ticker] = last[c.ticker];
+  }
+  return out;
+}

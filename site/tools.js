@@ -1,4 +1,5 @@
 // Stock page extras and portfolio tools.
+import {addLot} from './yours.js';
 import {health, similar, lookThrough, sinceLast, margins, priceEarnings} from './insight.js';
 import {getKey, getQuotes, saveQuotes, fetchQuotes} from './quotes.js';
 import {WARNINGS} from './events.js';
@@ -106,7 +107,8 @@ function importCard(ctx) {
       for (const r of found.rows) {
         const i = list.findIndex(h => !h.kind && h.ticker === r.ticker && (h.currency ?? 'USD') === r.currency);
         if (i < 0) list.push({ticker:r.ticker, currency:r.currency, buy:r.buy, shares:r.shares, price:null});
-        else list[i] = addBuy(list[i], r.shares, r.buy);
+        // The file gives no day for these, so the exchange rate split is left out for this holding.
+        else list[i] = addBuy(addLot(list[i], r.shares, r.buy), r.shares, r.buy);
       }
       saveHoldings(list);
       render();

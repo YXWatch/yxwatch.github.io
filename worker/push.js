@@ -74,6 +74,14 @@ export function compose(sub, feed, news, now) {
     found.push({id:f.url, filing:true, line:`${f.ticker}: ${eventLabels(f.items).map(x => say(x)).join(', ') || say(f.label)}`, url:`/#/stock/${f.ticker}`});
   const hit = title => sub.words.some(w => title.toLowerCase().includes(w));
   for (const a of news.items ?? []) if (!sent.has(a.url) && a.tickers.some(mine) && hit(a.title)) found.push({id:a.url, line:a.title, url:'/#/today'});
+  const change = (word, pair) => pair && pair[1] > 0 ? say(`${word} ${pair[0] < pair[1] ? 'down' : 'up'} {n}%`, {n:Math.abs(Math.round((pair[0] / pair[1] - 1) * 100))}) : null;
+  for (const t of sub.tickers) {
+    const r = feed.results?.[t], id = `res:${t}:${r?.end}`;
+    if (!r || sent.has(id)) continue;
+    const profit = !r.profit ? null : r.profit[0] < 0 ? say('made a loss') : r.profit[1] <= 0 ? say('back in profit') : change('profit', r.profit);
+    const what = [change('sales', r.sales), profit].filter(Boolean).join(', ');
+    if (what) found.push({id, line:say('{ticker} results: {what}', {ticker:t, what}), url:`/#/stock/${t}`});
+  }
   const tomorrow = berlin(new Date(now.getTime() + 86400000)).day;
   for (const t of sub.tickers) if (feed.next?.[t] === tomorrow && !sent.has(`next:${t}:${tomorrow}`))
     found.push({id:`next:${t}:${tomorrow}`, line:say('{ticker} is expected to report tomorrow', {ticker:t}), url:`/#/stock/${t}`});
@@ -101,7 +109,8 @@ export async function notify(env, now = new Date(), fetchImpl = fetch) {
     // A new subscriber starts from now, not with everything already there.
     if (sub.isNew) {
       const mine = t => sub.tickers.includes(t);
-      const old = [...(feed.filings ?? []).filter(f => mine(f.ticker)).map(f => f.url), ...(news.items ?? []).filter(a => a.tickers.some(mine)).map(a => a.url)].slice(0, 200);
+      const old = [...(feed.filings ?? []).filter(f => mine(f.ticker)).map(f => f.url), ...(news.items ?? []).filter(a => a.tickers.some(mine)).map(a => a.url),
+        ...sub.tickers.filter(t => feed.results?.[t]).map(t => `res:${t}:${feed.results[t].end}`)].slice(0, 200);
       await env.PUSH.put(name, JSON.stringify({...sub, sent:old, isNew:false}));
       continue;
     }

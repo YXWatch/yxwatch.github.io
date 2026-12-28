@@ -82,3 +82,14 @@ export function parseRate(xml) {
   const rates = Object.fromEntries([...xml.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)].map(m => [m[1], Number(m[2])]));
   return date && rate > 0 ? {usdPerEur:rate, date, rates} : null;
 }
+
+// The ECB's full history, grouped by year: {2026: {'2026-01-02': {USD: 1.1, ...}}}.
+export function parseHistory(xml) {
+  const years = {};
+  for (const [, date, body] of xml.matchAll(/<Cube time=['"]([\d-]+)['"]>([\s\S]*?)<\/Cube>/g)) {
+    const rates = {};
+    for (const [, currency, rate] of body.matchAll(/currency=['"]([A-Z]{3})['"] rate=['"]([\d.]+)['"]/g)) rates[currency] = Number(rate);
+    (years[date.slice(0, 4)] ??= {})[date] = rates;
+  }
+  return years;
+}

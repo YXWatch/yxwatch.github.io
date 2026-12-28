@@ -14,6 +14,8 @@ import {loadCoins, fetchLive} from './crypto.js';
 import {describe} from './results.js';
 import {searchCompanies, searchAssets} from './search.js';
 import {t, place, number, lang, setLang, locale} from './i18n.js';
+import {fxParts, addLot} from './yours.js';
+import {splitCards, noteCards, fxLine, fxSummary, crowded, timelineCard, yearsNeeded} from './yours-ui.js';
 
 const view = document.querySelector('#view');
 const q = document.querySelector('#q');
@@ -62,6 +64,18 @@ function chart(ticker, extra = {}) {
   box.append(b, el('p', {className:'meta', textContent:t('Loading the chart connects your browser to TradingView. Data is delayed.')}));
   return box;
 }
+
+// Splits and old exchange rates, for the holdings.
+let splits = {};
+const past = {}, askedYears = new Set();
+function needRates(holdings) {
+  const missing = yearsNeeded(holdings).filter(y => !askedYears.has(y));
+  if (!missing.length) return;
+  missing.forEach(y => askedYears.add(y));
+  Promise.all(missing.map(y => json(`data/fxhist/${y}.json`).then(d => Object.assign(past, d)).catch(() => null)))
+    .then(found => { if (found.some(Boolean) && location.hash === '#/portfolio') render(); });
+}
+const ratesNow = () => ({...fx?.rates, USD:fx?.usdPerEur});
 
 const resultsOf = c => figures[Number(c?.cik)];
 const dividendOf = c => dividends[Number(c?.cik)];
@@ -166,9 +180,8 @@ async function stock(ticker) {
     dividendOf(c) ? el('p', {}, t('Dividends declared: {sum} per share in the year to {date}. A later stock split would change this.', {sum:usd(dividendOf(c).dps), date:day(dividendOf(c).end)})) : null,
     ...await deepDive(ui(), c),
     el('h2', {textContent:t('Insiders buying and selling')}), insiderList(insiders),
-    el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.includes(c.ticker)), t('No headlines for this stock in the last update.')),
-    el('h2', {textContent:t('Company filings')}),
-    filings ? filingList(filings) : el('p', {}, link(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}`, t('See filings on SEC EDGAR')))
+    el('h2', {textContent:t('Timeline')}), timelineCard(ui(), c, filings, insiders),
+    el('p', {}, link(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}`, t('See filings on SEC EDGAR')))
   ];
 }
 
@@ -403,9 +416,12 @@ function buildForm() {
   const amountLabel = el('span'), buyLabel = el('span');
   const buy = el('input', {name:'buy', inputMode:'decimal', autocomplete:'off'});
   const error = el('p', {className:'error', role:'alert'});
+  const bought = el('input', {name:'date', type:'date', max:new Date().toLocaleDateString('sv-SE')});
+  const why = el('textarea', {name:'note', rows:2, maxLength:500});
   const rest = el('div', {className:'steps', hidden:true}, countryRow, labelled(t('What do you know?'), mode),
     el('div', {className:'pair'}, el('label', {}, amountLabel, amount), labelled(t('Currency'), currency)),
-    el('label', {}, buyLabel, buy), el('button', {type:'submit', textContent:t('Add to portfolio')}), error);
+    el('label', {}, buyLabel, buy), labelled(t('When did you buy it? (optional)'), bought), labelled(t('Why are you buying it? (optional)'), why),
+    el('button', {type:'submit', textContent:t('Add to portfolio')}), error);
 
   let picked = null, hits = [], active = 0;
   const words = () => {
@@ -456,6 +472,9 @@ function buildForm() {
     if (!a || !b) return error.textContent = t('Enter positive numbers without thousands separators, for example 1000 or 12,50.');
     const what = picked.type === 'own' ? {kind:'own', ticker:picked.name, name:picked.name, country:country.value}
       : picked.type === 'crypto' ? {kind:'crypto', ticker:picked.ticker, id:picked.id, name:picked.name} : {ticker:picked.ticker};
+    const today = new Date().toLocaleDateString('sv-SE'), text = why.value.trim();
+    if (bought.value > today) return error.textContent = t('That date is in the future.');
+    Object.assign(what, {added:today}, bought.value ? {date:bought.value} : null, text ? {note:{text, date:today}} : null);
     saveHoldings([...getHoldings(), makeHolding({...what, currency:currency.value, buy:b, mode:mode.value, amount:a, price:null})]);
     addForm = null;
     render();
@@ -514,20 +533,29 @@ function editForm(holdings, i) {
   const was = [String(+h.shares.toFixed(6)), String(+h.buy.toFixed(4))];
   const [sharesRow, shares] = field(t('Amount held'), was[0]), [buyRow, buy] = field(t('Average price ({cur})', {cur}), was[1]);
   const [moreRow, more] = field(t('Amount bought')), [atRow, at] = field(t('At price ({cur})', {cur}));
-  const fix = el('form', {className:'pair'}, sharesRow, buyRow, el('button', {type:'submit', textContent:t('Save changes')}));
+  const today = new Date().toLocaleDateString('sv-SE');
+  const dated = value => el('input', {type:'date', max:today, value});
+  const when = dated(h.date ?? ''), moreWhen = dated(today);
+  const why = el('textarea', {rows:2, maxLength:500, value:h.note?.text ?? ''});
+  const labelled = (label, node) => el('label', {}, el('span', {textContent:label}), node);
+  const fix = el('form', {className:'pair'}, sharesRow, buyRow, labelled(t('When did you buy it? (optional)'), when), labelled(t('Why are you buying it? (optional)'), why), el('button', {type:'submit', textContent:t('Save changes')}));
   fix.onsubmit = e => {
     e.preventDefault();
     // An untouched box keeps its exact number, not the rounded one shown.
     const a = shares.value === was[0] ? h.shares : parseNumber(shares.value), b = buy.value === was[1] ? h.buy : parseNumber(buy.value);
     if (!a || !b) return bad();
-    save({...h, shares:a, buy:b});
+    const next = {...h, shares:a, buy:b}, text = why.value.trim();
+    if (when.value > today) return error.textContent = t('That date is in the future.');
+    if (when.value !== (h.date ?? '')) { delete next.lots; if (when.value) next.date = when.value; else delete next.date; }
+    if (text !== (h.note?.text ?? '')) { if (text) next.note = {text, date:today}; else delete next.note; }
+    save(next);
   };
-  const add = el('form', {className:'pair'}, moreRow, atRow, el('button', {type:'submit', textContent:t('Add this buy')}));
+  const add = el('form', {className:'pair'}, moreRow, atRow, labelled(t('Date of this buy'), moreWhen), el('button', {type:'submit', textContent:t('Add this buy')}));
   add.onsubmit = e => {
     e.preventDefault();
     const a = parseNumber(more.value), b = parseNumber(at.value);
     if (!a || !b) return bad();
-    save(addBuy(h, a, b));
+    save(addBuy(addLot(h, a, b, moreWhen.value), a, b));
   };
   const [soldRow, soldShares] = field(t('Amount sold')), [forRow, soldAt] = field(t('At price ({cur})', {cur}));
   const sell = el('form', {className:'pair'}, soldRow, forRow, el('button', {type:'submit', textContent:t('Record sale')}));
@@ -573,6 +601,8 @@ function portfolio() {
   if (!practising() && complete(s, today)) saveHistory(points = addPoint(points, {d:today, v:Math.round(s.value * 100) / 100, c:Math.round(s.cost * 100) / 100}));
   const income = yearlyDividends(s.rows, x => dividendOf(companies.find(c => c.ticker === x))?.dps);
   addForm ??= buildForm();
+  needRates(holdings);
+  const cards = ui(), saveAll = next => { editing = null; saveHoldings(next); render(); };
 
   const row = (r, i) => {
     const cur = r.currency ?? 'USD';
@@ -596,6 +626,8 @@ function portfolio() {
       ...changes(r.quote),
       !r.kind && r.quote ? link('https://finnhub.io/', t('Price from Finnhub')) : null,
       r.kind === 'crypto' && r.quote ? link('https://www.coingecko.com/', 'Powered by CoinGecko') : null,
+      fxParts(r, showCurrency(), past, ratesNow()) ? fxLine(cards, fxParts(r, showCurrency(), past, ratesNow())) : null,
+      r.note ? el('span', {className:'note', textContent:`${t('Why you bought:')} ${r.note.text}`}) : null,
       c && !r.etf ? el('span', {textContent:describe(resultsOf(c)).join(' · ') || t('No company results available.')}) : null,
       headline ? link(headline.url, t('News: {title}', {title:headline.title})) : null);
     const units = +r.shares.toFixed(6);
@@ -614,6 +646,8 @@ function portfolio() {
   return [
     el('h1', {textContent:'Portfolio'}),
     s.percent === null ? null : el('p', {className:'total'}, `${shown(s.value)} `, signed(s.gain, s.percent)),
+    ...splitCards(cards, holdings, splits, today, saveAll),
+    ...noteCards(cards, holdings, h => h.kind ? null : resultsOf(companies.find(c => c.ticker === h.ticker)), today, saveAll),
     s.rows.length ? currencyPicker() : null,
     s.rows.length ? hideButton() : null,
     s.percent === null ? null : el('p', {className:'meta', textContent:t('Change since you bought. Totals are in {cur}, at the latest ECB rates ({date}), so past exchange rate changes are not shown.', {cur:showCurrency(), date:fx?.date ?? '–'})}),
@@ -625,6 +659,8 @@ function portfolio() {
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
     income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:shown(income.total)})) : null,
     s.rows.length && !practising() ? el('h2', {textContent:t('Over time')}) : null, practising() ? null : s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
+    fxSummary(cards, s.rows, showCurrency(), past, ratesNow()),
+    s.rows.length ? crowded(cards, s.rows) : null,
     ...breakdown(s.rows),
     el('h2', {textContent:t('Add a holding')}), addForm,
     practiceSwitch(ui()),
@@ -697,6 +733,7 @@ try { localStorage.removeItem('yx.pricekey'); localStorage.removeItem('yx.quotes
 try {
   [companies, news] = await Promise.all([json('data/companies.json'), json('data/news.json')]);
   latest = await json('data/latest.json').catch(() => latest);
+  splits = await json('data/splits.json').catch(() => splits);
   figures = await json('data/results.json').catch(() => figures);
   dividends = await json('data/dividends.json').catch(() => dividends);
   fx = await json('data/fx.json').catch(() => fx);

@@ -68,3 +68,8 @@ details{padding:10px 14px;border-top:1px solid var(--line)}details:first-child{b
 h3{font-size:.95rem;margin:12px 0 4px}
 .card .bar{grid-template-columns:48px 1fr 76px}
 .list li.line2{justify-content:flex-start}.line2>strong{flex:none;white-space:nowrap}.line2>:last-child:not(strong){margin-left:auto;text-align:right}
+.add textarea{font:inherit;width:100%;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.note{white-space:pre-wrap}.about .note{color:inherit}
+.card.warn{margin:12px 0}
+button[aria-pressed=true]{border-color:currentColor}
+.holding .buttons button{white-space:nowrap}
