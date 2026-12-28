@@ -26,6 +26,7 @@ test('messages: briefing in the morning, nothing at night, nothing twice', () =>
   const first = compose(sub, feed, news, morning);
   assert.equal(first.message.title, 'Your morning briefing');
   assert.ok(first.message.body.includes('AAPL: Leadership or board change'), first.message.body);
+  assert.ok(first.message.body.startsWith('1 new filings'), first.message.body);
   assert.equal(compose({...sub, sent:first.sent}, feed, news, morning), null);
   const plain = compose({...sub, briefing:false}, feed, news, morning);
   assert.equal(plain.message.title, '3 updates for your stocks');
@@ -62,4 +63,28 @@ test('notification addresses are behind the invite code', async () => {
   assert.equal((await gate.fetch(new Request('https://x.dev/push/key'), env)).status, 401);
   const res = await gate.fetch(new Request('https://x.dev/push/key', {headers:{authorization:'Bearer abcdefghijklmnop'}}), env);
   assert.ok((await res.json()).key.length > 60);
+});
+
+test('saving again before the first check does not send old news', async () => {
+  const env = {PUSH:kv(), ASSETS:{fetch:async url => Response.json(url.endsWith('feed.json') ? feed : news)}};
+  await handle(post('/push/on', {endpoint, tickers:['AAPL']}), env);
+  await handle(post('/push/on', {endpoint, tickers:['AAPL'], briefing:false}), env);
+  assert.equal(await notify(env, morning, async () => ({ok:true, status:201})), 0);
+});
+
+test('a long list of other filings does not hide what was already there', async () => {
+  const many = {filings:[...Array.from({length:400}, (_, i) => ({ticker:'ZZZ', url:`z${i}`, label:'x'})), {ticker:'AAPL', url:'u1', label:'x'}]};
+  const env = {PUSH:kv(), ASSETS:{fetch:async url => Response.json(url.endsWith('feed.json') ? many : {items:[]})}};
+  await handle(post('/push/on', {endpoint, tickers:['AAPL'], briefing:false}), env);
+  const send = async () => ({ok:true, status:201});
+  await notify(env, morning, send);
+  assert.equal(await notify(env, morning, send), 0);
+});
+
+test('one unreachable phone does not stop the others', async () => {
+  const env = {PUSH:kv(), ASSETS:{fetch:async url => Response.json(url.endsWith('feed.json') ? {filings:[]} : {items:[]})}};
+  for (const end of ['https://web.push.apple.com/bad', 'https://web.push.apple.com/good']) await handle(post('/push/on', {endpoint:end, tickers:['AAPL']}), env);
+  const send = async url => { if (url.endsWith('bad')) throw new Error('down'); return {ok:true, status:201}; };
+  await notify(env, morning, send);
+  assert.equal(await notify(env, morning, send), 1);
 });

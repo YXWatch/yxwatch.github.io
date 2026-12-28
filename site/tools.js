@@ -178,7 +178,7 @@ export function practiceSwitch({el, render}) {
   const on = practising();
   const b = el('button', {type:'button', textContent:on ? t('Back to my real portfolio') : t('Try a practice portfolio'), ariaPressed:String(on)});
   b.onclick = () => { setPractice(!on); render(); };
-  return el('div', {className:on ? 'card warn' : ''}, on ? el('p', {textContent:t('Practice mode: nothing here is real money, and your real portfolio is untouched.')}) : null, b);
+  return el('div', {className:on ? 'card warn' : 'practice'}, on ? el('p', {textContent:t('Practice mode: nothing here is real money, and your real portfolio is untouched.')}) : null, b);
 }
 
 export function portfolioTools(ctx, rows) {

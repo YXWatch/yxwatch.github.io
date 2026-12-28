@@ -52,7 +52,7 @@ export async function handle(request, env) {
   if (pathname !== '/push/on' || !sub) return json({error:'bad'}, 400);
   const old = await env.PUSH.get(`sub:${id}`, 'json');
   if (!old && (await env.PUSH.list({prefix:'sub:'})).keys.length >= 100) return json({error:'full'}, 429);
-  await env.PUSH.put(`sub:${id}`, JSON.stringify({...sub, sent:old?.sent ?? [], isNew:!old}));
+  await env.PUSH.put(`sub:${id}`, JSON.stringify({...sub, sent:old?.sent ?? [], isNew:old ? Boolean(old.isNew) : true}));
   return json({ok:true});
 }
 
@@ -71,7 +71,7 @@ export function compose(sub, feed, news, now) {
   const sent = new Set(sub.sent);
   const found = [];
   for (const f of feed.filings ?? []) if (mine(f.ticker) && !sent.has(f.url))
-    found.push({id:f.url, line:`${f.ticker}: ${eventLabels(f.items).map(x => say(x)).join(', ') || say(f.label)}`, url:`/#/stock/${f.ticker}`});
+    found.push({id:f.url, filing:true, line:`${f.ticker}: ${eventLabels(f.items).map(x => say(x)).join(', ') || say(f.label)}`, url:`/#/stock/${f.ticker}`});
   const hit = title => sub.words.some(w => title.toLowerCase().includes(w));
   for (const a of news.items ?? []) if (!sent.has(a.url) && a.tickers.some(mine) && hit(a.title)) found.push({id:a.url, line:a.title, url:'/#/today'});
   const tomorrow = berlin(new Date(now.getTime() + 86400000)).day;
@@ -82,7 +82,7 @@ export function compose(sub, feed, news, now) {
   const recap = sub.briefing && at.weekday === 'Sun' && at.hour >= 18 && !sent.has(`recap:${at.day}`);
   if (!found.length && !briefing && !recap) return null;
   const headlines = (news.items ?? []).filter(a => a.tickers.some(mine)).length;
-  const message = briefing ? {title:say('Your morning briefing'), body:[say('{f} new filings, {n} headlines for your stocks', {f:found.filter(x => !x.id.startsWith('next:')).length, n:headlines}), ...found.slice(0, 2).map(x => x.line)].join('\n'), url:'/#/today'}
+  const message = briefing ? {title:say('Your morning briefing'), body:[say('{f} new filings, {n} headlines for your stocks', {f:found.filter(x => x.filing).length, n:headlines}), ...found.slice(0, 2).map(x => x.line)].join('\n'), url:'/#/today'}
     : recap ? {title:say('Your week'), body:say('Open your recap of the week for your stocks'), url:'/#/today'}
     : {title:found.length === 1 ? 'YXWatch' : say('{n} updates for your stocks', {n:found.length}), body:found.slice(0, 3).map(x => x.line).join('\n'), url:found.length === 1 ? found[0].url : '/#/today'};
   const marks = [...found.map(x => x.id), ...(briefing ? [`brief:${at.day}`] : []), ...(recap ? [`recap:${at.day}`] : [])];
@@ -100,16 +100,20 @@ export async function notify(env, now = new Date(), fetchImpl = fetch) {
     if (!sub) continue;
     // A new subscriber starts from now, not with everything already there.
     if (sub.isNew) {
-      const old = [...(feed.filings ?? []).map(f => f.url), ...(news.items ?? []).map(a => a.url)].slice(0, 200);
+      const mine = t => sub.tickers.includes(t);
+      const old = [...(feed.filings ?? []).filter(f => mine(f.ticker)).map(f => f.url), ...(news.items ?? []).filter(a => a.tickers.some(mine)).map(a => a.url)].slice(0, 200);
       await env.PUSH.put(name, JSON.stringify({...sub, sent:old, isNew:false}));
       continue;
     }
-    const next = compose(sub, feed, news, now);
-    if (!next) continue;
-    await env.PUSH.put(name.replace('sub:', 'inbox:'), JSON.stringify(next.message), {expirationTtl:86400});
-    const res = await fetchImpl(sub.endpoint, {method:'POST', headers:{TTL:'43200', Urgency:'normal', Authorization:await authorization(sub.endpoint, vapid, 'https://yxwatch.yxwatch.workers.dev')}});
-    if (res.status === 404 || res.status === 410) await env.PUSH.delete(name); // the phone unsubscribed
-    else if (res.ok) { await env.PUSH.put(name, JSON.stringify({...sub, sent:next.sent})); count++; }
+    // One broken subscription must not stop the others.
+    try {
+      const next = compose(sub, feed, news, now);
+      if (!next) continue;
+      await env.PUSH.put(name.replace('sub:', 'inbox:'), JSON.stringify(next.message), {expirationTtl:86400});
+      const res = await fetchImpl(sub.endpoint, {method:'POST', headers:{TTL:'43200', Urgency:'normal', Authorization:await authorization(sub.endpoint, vapid, 'https://yxwatch.yxwatch.workers.dev')}});
+      if (res.status === 404 || res.status === 410) await env.PUSH.delete(name); // the phone unsubscribed
+      else if (res.ok) { await env.PUSH.put(name, JSON.stringify({...sub, sent:next.sent})); count++; }
+    } catch (e) { console.log(`notification failed: ${e.message}`); }
   }
   return count;
 }

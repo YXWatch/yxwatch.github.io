@@ -644,12 +644,14 @@ const privacy = () => [el('h1', {textContent:t('Privacy')}),
   el('p', {textContent:t('The site is hosted by Cloudflare, so Cloudflare receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
 
 let turn = 0;
+// A mistyped link must not break the page.
+const decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
 async function render() {
   const mine = ++turn;
   const [, page = '', arg = ''] = location.hash.split('/');
-  const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decodeURIComponent(arg)) : page === 'stock' ? await stock(decodeURIComponent(arg)) : page === 'following' ? await following()
-    : page === 'discover' ? await discover(ui(), arg) : page === 'today' ? await today() : page === 'shared' ? sharedList(decodeURIComponent(arg))
-    : page === 'compare' ? versus(decodeURIComponent(arg), decodeURIComponent(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
+  const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decode(arg)) : page === 'stock' ? await stock(decode(arg)) : page === 'following' ? await following()
+    : page === 'discover' ? await discover(ui(), arg) : page === 'today' ? await today() : page === 'shared' ? sharedList(decode(arg))
+    : page === 'compare' ? versus(decode(arg), decode(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
     : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
        newsList(news.items, t('No market headlines right now.')),
        el('h2', {textContent:t('Latest company filings')}),
