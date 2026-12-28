@@ -79,5 +79,6 @@ export const isMarketNews = a => !TIPS.some(r => r.test(a.title)) && (a.tickers.
 export function parseRate(xml) {
   const date = xml.match(/time=['"](\d{4}-\d\d-\d\d)['"]/)?.[1];
   const rate = Number(xml.match(/currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/)?.[1]);
-  return date && rate > 0 ? {usdPerEur:rate, date} : null;
+  const rates = Object.fromEntries([...xml.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)].map(m => [m[1], Number(m[2])]));
+  return date && rate > 0 ? {usdPerEur:rate, date, rates} : null;
 }

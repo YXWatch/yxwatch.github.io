@@ -7,7 +7,7 @@ const source = await readFile(new URL('../site/widget-script.js', import.meta.ur
 const AsyncFunction = (async () => {}).constructor;
 
 // Runs the script as a widget, with stand-ins for Scriptable's functions.
-async function run(stored, {family = 'medium', refuse = false} = {}) {
+async function run(stored, {family = 'medium', refuse = false, parameter = ''} = {}) {
   const texts = [], asked = [];
   const stack = () => ({addText(s) { const t = {}; texts.push(s); return t; }, addSpacer() {}, addStack:stack});
   class Request {
@@ -17,14 +17,15 @@ async function run(stored, {family = 'medium', refuse = false} = {}) {
       this.response = {statusCode:refuse ? 401 : 200};
       if (this.url.endsWith('fx.json')) return '{"usdPerEur":1.2}';
       if (this.url.includes('coingecko')) return '[{"id":"bitcoin","current_price":200,"price_change_percentage_24h_in_currency":-5}]';
+      if (this.url.endsWith('news.json')) return JSON.stringify({items:[{title:'Zed rises',source:'z',tickers:['ZZZ']},{title:'Ayy falls',source:'a',tickers:['AAA']},{title:'Other',source:'o',tickers:['QQQ']}]});
       return '{"c":150,"dp":2}';
     }
   }
   const color = function () {}; color.dynamic = () => ({});
   const Keychain = {contains:k => k in stored, get:k => stored[k], set() {}, remove() {}};
-  await new AsyncFunction('Keychain', 'Request', 'ListWidget', 'Color', 'Font', 'config', 'Script', source)(
+  await new AsyncFunction('Keychain', 'Request', 'ListWidget', 'Color', 'Font', 'config', 'Script', 'args', source)(
     Keychain, Request, function () { Object.assign(this, stack()); }, color, {boldSystemFont() {}, systemFont() {}},
-    {runsInWidget:true, widgetFamily:family}, {setWidget() {}, complete() {}});
+    {runsInWidget:true, widgetFamily:family}, {setWidget() {}, complete() {}}, {widgetParameter:parameter});
   return {texts, asked};
 }
 
@@ -49,4 +50,14 @@ test('the small widget lists no holdings, and a refused code is said', async () 
   assert.ok(!(await run(stored, {family:'small'})).texts.includes('AAA'));
   assert.ok((await run(stored, {refuse:true})).texts.includes('Invite code refused'));
   assert.ok((await run({})).texts.some(t => t.includes('set up')));
+});
+
+test('the news widget shows headlines for held and followed stocks', async () => {
+  const {texts} = await run({...stored, 'yxw.follows':'["ZZZ"]'}, {parameter:'news'});
+  assert.ok(texts.includes('Zed rises') && texts.includes('Ayy falls') && !texts.includes('Other'), texts.join('|'));
+});
+
+test('totals can be shown in euros', async () => {
+  const {texts} = await run({...stored, 'yxw.show':'EUR'});
+  assert.ok(texts.some(x => x.startsWith('€')), texts.join('|'));
 });

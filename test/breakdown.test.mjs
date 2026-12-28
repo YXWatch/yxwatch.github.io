@@ -40,7 +40,7 @@ test('countries from SEC addresses and the ECB rate', () => {
   assert.equal(countryFromSec({stateOrCountry:'2M', stateOrCountryDescription:'Germany'}), 'Germany');
   assert.equal(countryFromSec(undefined), null);
   assert.equal(countryFromSec({stateOrCountry:'', stateOrCountryDescription:'', country:'Japan'}), 'Japan');
-  assert.deepEqual(parseRate("<Cube time='2026-12-24'><Cube currency='USD' rate='1.0850'/></Cube>"), {usdPerEur:1.085, date:'2026-12-24'});
+  assert.deepEqual(parseRate("<Cube time='2026-12-24'><Cube currency='USD' rate='1.0850'/></Cube>"), {usdPerEur:1.085, date:'2026-12-24', rates:{USD:1.085}});
   assert.equal(parseRate('<html>'), null);
 });
 

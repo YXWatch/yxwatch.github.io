@@ -1,5 +1,6 @@
 // YXWatch portfolio widget for the free Scriptable app on iPhone.
 // Run it once inside Scriptable to set it up, then add a Scriptable widget to the Home Screen.
+// Put "news" in the widget's Parameter box for headlines instead of your portfolio.
 // Your invite code, Finnhub key and portfolio stay in this iPhone's Keychain.
 const SITE = 'https://yxwatch.yxwatch.workers.dev';
 const get = name => Keychain.contains(`yxw.${name}`) ? Keychain.get(`yxw.${name}`) : '';
@@ -17,8 +18,8 @@ async function json(url, headers = {}) {
 // The same arithmetic as the website: totals in US dollars, a typed price where none loads.
 async function load(holdings) {
   const notes = [];
-  let fx = null;
-  try { fx = (await json(`${SITE}/data/fx.json`, {Authorization:`Bearer ${get('code')}`})).usdPerEur; }
+  let fx = null, rates = {};
+  try { const d = await json(`${SITE}/data/fx.json`, {Authorization:`Bearer ${get('code')}`}); fx = d.usdPerEur; rates = d.rates ?? {}; }
   catch (e) { notes.push(e.message === '401' ? 'Invite code refused' : 'No euro rate'); }
   const quotes = {}, key = get('key');
   const tickers = [...new Set(holdings.filter(h => !h.kind).map(h => h.ticker))].slice(0, 40);
@@ -35,8 +36,10 @@ async function load(holdings) {
       for (const c of list) quotes[`coin:${c.id}`] = {price:c.current_price, day:c.price_change_percentage_24h_in_currency};
     } catch { notes.push('Crypto prices did not load'); }
   }
+  const rateOf = c => !c || c === 'USD' ? 1 : c === 'EUR' ? fx : fx && rates[c] ? fx / rates[c] : null;
+  const show = rateOf(get('show')) ? get('show') || 'USD' : 'USD';
   const rows = holdings.map(h => {
-    const rate = h.currency === 'EUR' ? fx : 1;
+    const rate = rateOf(h.currency);
     const q = h.kind === 'crypto' ? quotes[`coin:${h.id}`] : h.kind ? null : quotes[h.ticker];
     const price = q ? q.price : h.kind === 'crypto' ? null : h.price && rate ? h.price * rate : null;
     const cost = rate ? h.buy * h.shares * rate : null;
@@ -48,6 +51,7 @@ async function load(holdings) {
   const value = sum(priced, r => r.value), cost = sum(priced, r => r.cost);
   const before = sum(moved, r => r.value / (1 + r.day / 100));
   return {
+    show, per:rateOf(show),
     value:priced.length ? value : null, gain:value - cost, percent:cost ? (value - cost) / cost * 100 : null,
     day:moved.length ? (sum(moved, r => r.value) / before - 1) * 100 : null,
     movers:moved.sort((a, b) => Math.abs(b.day) - Math.abs(a.day)),
@@ -55,7 +59,7 @@ async function load(holdings) {
   };
 }
 
-const money = n => '$' + n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+const money = (n, currency) => n.toLocaleString('en-US', {style:'currency', currency});
 const signed = n => `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
 const ink = Color.dynamic(new Color('#111111'), new Color('#f2f2f2'));
 const dim = Color.dynamic(new Color('#666666'), new Color('#9a9a9a'));
@@ -70,21 +74,39 @@ function line(to, text, size, color = ink, bold = false) {
   return t;
 }
 
-async function build(family) {
+async function headlines(w, family, holdings) {
+  const mine = new Set([...JSON.parse(get('follows') || '[]'), ...holdings.filter(h => !h.kind).map(h => h.ticker)]);
+  w.url = `${SITE}/#/following`;
+  let items = [];
+  try { items = (await json(`${SITE}/data/news.json`, {Authorization:`Bearer ${get('code')}`})).items.filter(a => a.tickers.some(x => mine.has(x))); }
+  catch (e) { line(w, e.message === '401' ? 'Invite code refused' : 'News did not load', 13); return w; }
+  for (const a of items.slice(0, family === 'large' ? 7 : family === 'medium' ? 3 : 1)) {
+    w.addSpacer(5);
+    line(w, a.title, 12, ink, true).lineLimit = family === 'small' ? 5 : 2;
+    line(w, `${a.tickers.filter(x => mine.has(x)).join(' ')} · ${a.source}`, 9, dim);
+  }
+  if (!items.length) line(w, 'No headlines for your stocks right now.', 13).lineLimit = 3;
+  w.addSpacer();
+  return w;
+}
+
+async function build(family, kind = '') {
   const w = new ListWidget();
   w.backgroundColor = Color.dynamic(new Color('#ffffff'), new Color('#111214'));
   w.url = `${SITE}/#/portfolio`;
   w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
   const holdings = JSON.parse(get('holdings') || '[]');
   line(w, 'YXWatch', 11, dim, true);
-  if (!holdings.length) {
+  const news = kind.trim().toLowerCase() === 'news';
+  if (!holdings.length && !(news && get('follows'))) {
     line(w, 'Open Scriptable and run this script to set up.', 13).lineLimit = 4;
     return w;
   }
+  if (news) return headlines(w, family, holdings);
   const p = await load(holdings);
   if (p.value === null) line(w, 'No prices yet', 17, ink, true);
   else {
-    line(w, money(p.value), 24, ink, true);
+    line(w, money(p.value / p.per, p.show), 24, ink, true);
     if (p.percent !== null) line(w, `${signed(p.percent)} since buy`, 12, tint(p.percent));
     if (p.day !== null) line(w, `${signed(p.day)} today`, 12, tint(p.day));
   }
@@ -120,7 +142,11 @@ async function importBackup() {
   let v = null;
   try { v = JSON.parse(FileManager.local().readString(file)); } catch {}
   const list = v?.app === 'yxwatch' && Array.isArray(v.holdings) ? v.holdings.filter(h => h && h.ticker && h.buy > 0 && h.shares > 0) : null;
-  if (list) put('holdings', JSON.stringify(list));
+  if (list) {
+    put('holdings', JSON.stringify(list));
+    put('follows', JSON.stringify(Array.isArray(v.follows) ? v.follows : []));
+    put('show', v.show || '');
+  }
   const a = new Alert();
   a.title = list ? `Imported ${list.length} holdings` : 'That is not a YXWatch backup file';
   a.addAction('OK');
@@ -130,7 +156,7 @@ async function importBackup() {
 async function menu() {
   const a = new Alert();
   a.title = 'YXWatch widget';
-  for (const name of ['Set up', 'Import portfolio backup', 'Preview', 'Delete everything from this widget']) a.addAction(name);
+  for (const name of ['Set up', 'Import portfolio backup', 'Preview portfolio', 'Delete everything from this widget', 'Preview news']) a.addAction(name);
   a.addCancelAction('Close');
   const pick = await a.presentSheet();
   if (pick === 0) {
@@ -140,10 +166,11 @@ async function menu() {
     if (key) put('key', key);
     await importBackup();
   } else if (pick === 1) await importBackup();
-  else if (pick === 3) for (const name of ['code', 'key', 'holdings']) put(name, '');
+  else if (pick === 3) for (const name of ['code', 'key', 'holdings', 'follows', 'show']) put(name, '');
   if (pick >= 0 && pick <= 2) await (await build('medium')).presentMedium();
+  else if (pick === 4) await (await build('medium', 'news')).presentMedium();
 }
 
-if (config.runsInWidget) Script.setWidget(await build(config.widgetFamily));
+if (config.runsInWidget) Script.setWidget(await build(config.widgetFamily, args.widgetParameter ?? ''));
 else await menu();
 Script.complete();

@@ -2,7 +2,7 @@ import {getFollows, toggleFollow, getHoldings, saveHoldings, saveFollows} from '
 import {makeBackup, readBackup} from './backup.js';
 import {overlap} from './overlap.js';
 import {fetchQuotes, getKey, setKey, getQuotes, saveQuotes} from './quotes.js';
-import {parseNumber, makeHolding, summarize, allocation, periodChange} from './portfolio.js';
+import {parseNumber, makeHolding, summarize, allocation, periodChange, addBuy, rateOf} from './portfolio.js';
 import {getHistory, saveHistory, addPoint, complete, yearlyDividends} from './history.js';
 import {MAP} from './world.js';
 import {loadCoins, fetchLive} from './crypto.js';
@@ -25,13 +25,14 @@ const link = (url, text) => el('a', {href:url, textContent:text, target:'_blank'
 const when = iso => iso ? new Date(iso).toLocaleString(locale(), {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : '';
 const json = async url => { const r = await fetch(url, {cache:'no-cache'}); if (!r.ok) throw new Error(r.status); return r.json(); };
 
-const newsList = (items, empty) => !items.length ? el('p', {className:'empty', textContent:empty}) :
-  el('ul', {className:'list'}, ...items.map(a => el('li', {}, link(a.url, a.title),
+const badge = () => el('span', {className:'new', textContent:t('New')});
+const newsList = (items, empty, isNew = () => false) => !items.length ? el('p', {className:'empty', textContent:empty}) :
+  el('ul', {className:'list'}, ...items.map(a => el('li', {}, isNew(a.url) ? badge() : null, link(a.url, a.title),
     el('div', {className:'meta'}, el('span', {textContent:`${a.source} · ${when(a.time)}`}),
       ...a.tickers.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))))));
 
-const filingList = items => !items.length ? el('p', {className:'empty', textContent:t('No recent filings.')}) :
-  el('ul', {className:'list'}, ...items.map(f => el('li', {}, link(f.url, `${f.prefix ?? ''}${t(f.label)} (${f.form})`),
+const filingList = (items, isNew = () => false) => !items.length ? el('p', {className:'empty', textContent:t('No recent filings.')}) :
+  el('ul', {className:'list'}, ...items.map(f => el('li', {}, isNew(f.url) ? badge() : null, link(f.url, `${f.prefix ?? ''}${t(f.label)} (${f.form})`),
     el('div', {className:'meta', textContent:f.date}))));
 
 function followButton(ticker) {
@@ -76,6 +77,31 @@ const insiderList = items => !items?.length ? el('p', {className:'empty', textCo
       x.planned ? el('span', {textContent:t('Set up in advance')}) : null, link(x.url, t('SEC report')))))),
     el('p', {className:'meta', textContent:t('Sales often have ordinary reasons, such as taxes or a house. Not a signal on its own.')}));
 
+function comparePicker(ticker) {
+  const input = el('input', {type:'search', autocomplete:'off', placeholder:t('Compare with another stock'), ariaLabel:t('Compare with another stock')});
+  const list = el('ul', {className:'chips plain'});
+  input.oninput = () => list.replaceChildren(...searchCompanies(companies.filter(c => !c.etf && c.ticker !== ticker), input.value).map(c =>
+    el('li', {}, el('a', {className:'tag', href:`#/compare/${ticker}/${c.ticker}`, textContent:`${c.ticker} · ${c.name}`}))));
+  return el('div', {}, input, list);
+}
+
+function versus(x, y) {
+  const a = companies.find(c => c.ticker === x && !c.etf), b = companies.find(c => c.ticker === y && !c.etf);
+  if (!a || !b) return [el('p', {textContent:t('Stock not found. Try the search.')})];
+  const big = n => n.toLocaleString(locale(), {style:'currency', currency:'USD', notation:'compact', maximumFractionDigits:1});
+  const figure = (c, k) => resultsOf(c)?.[k] ? big(resultsOf(c)[k][0]) : '–';
+  const growth = c => { const s = resultsOf(c)?.sales; return s && s[1] > 0 ? pct((s[0] - s[1]) / s[1] * 100) : '–'; };
+  const rows = [[t('Industry'), c => c.sector ? t(c.sector) : '–'], [t('Country'), c => c.country ? place(c.country) : '–'],
+    [t('Sales, latest quarter'), c => figure(c, 'sales')], [t('Sales on a year earlier'), growth], [t('Profit, latest quarter'), c => figure(c, 'profit')],
+    [t('Quarter ended'), c => resultsOf(c) ? day(resultsOf(c).end) : '–'], [t('Dividends per share, last year'), c => dividendOf(c) ? usd(dividendOf(c).dps) : '–'],
+    [t('Next report (estimated)'), c => c.next ? day(c.next) : '–']];
+  const head = c => el('a', {className:'tag', href:`#/stock/${c.ticker}`, textContent:c.ticker});
+  return [el('h1', {textContent:`${a.ticker} · ${b.ticker}`}),
+    el('ul', {className:'list'}, el('li', {className:'versus'}, el('span'), head(a), head(b)),
+      ...rows.map(([label, value]) => el('li', {className:'versus'}, el('span', {className:'meta', textContent:label}), el('span', {}, value(a)), el('span', {}, value(b))))),
+    el('p', {className:'meta', textContent:t('From SEC filings. Companies end their quarters on different days. This is not a recommendation.')})];
+}
+
 async function stock(ticker) {
   const c = companies.find(x => x.ticker === ticker);
   if (!c) return [el('p', {textContent:t('Stock not found. Try the search.')})];
@@ -84,6 +110,7 @@ async function stock(ticker) {
   const insiders = c.hasFilings ? await json(`data/insiders/${c.ticker}.json`).then(d => d.items).catch(() => null) : null;
   return [
     el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), followButton(c.ticker)),
+    comparePicker(c.ticker),
     chart(c.ticker),
     el('h2', {textContent:t('How the business is doing')}), resultsCard(c),
     c.next ? el('p', {}, t('Next report expected around {date}. An estimate from past reports, not an announced date.', {date:day(c.next)})) : null,
@@ -165,7 +192,15 @@ function historyCard(points) {
   svg.setAttribute('aria-label', t('Portfolio value over time'));
   svg.append(path('c', 'paid'), path('v', 'worth'));
   return el('div', {className:'card'}, svg,
-    el('div', {className:'meta', textContent:t('{from} to {to}: {a} to {b}. Dashed line: what you paid. Adding or removing holdings moves both.', {from:day(points[0].d), to:day(points.at(-1).d), a:usd(points[0].v), b:usd(points.at(-1).v)})}));
+    el('div', {className:'meta', textContent:t('{from} to {to}: {a} to {b}. Dashed line: what you paid. Adding or removing holdings moves both.', {from:day(points[0].d), to:day(points.at(-1).d), a:shown(points[0].v), b:shown(points.at(-1).v)})}));
+}
+
+// What was already on "My stocks" at the last visit. Nothing is marked on the very first one.
+let seen = null;
+function unseen(urls) {
+  if (!seen) { try { seen = new Set(JSON.parse(read('yx.seen')) ?? []); } catch { seen = new Set(); } }
+  write('yx.seen', JSON.stringify([...new Set([...urls, ...seen])].slice(0, 600)));
+  return url => seen.size > 0 && !seen.has(url);
 }
 
 async function following() {
@@ -175,19 +210,30 @@ async function following() {
     const d = await json(`data/filings/${encodeURIComponent(ticker)}.json`).catch(() => null);
     return (d?.items ?? []).slice(0, 3).map(f => ({...f, prefix:`${ticker}: `}));
   }));
+  const mine = news.items.filter(a => a.tickers.some(x => follows.includes(x)));
+  const filed = recent.flat().sort((a, b) => b.date.localeCompare(a.date));
+  const isNew = unseen([...mine, ...filed].map(x => x.url));
   return [
     el('h1', {textContent:t('My stocks')}),
     el('div', {className:'chips'}, ...follows.map(x => el('a', {className:'tag', href:`#/stock/${x}`, textContent:x}))),
     ...reportingSoon(follows),
-    el('h2', {textContent:t('News')}), newsList(news.items.filter(a => a.tickers.some(x => follows.includes(x))), t('No headlines for your stocks in the last update.')),
-    el('h2', {textContent:t('Latest filings')}), filingList(recent.flat().sort((a, b) => b.date.localeCompare(a.date)))
+    el('h2', {textContent:t('News')}), newsList(mine, t('No headlines for your stocks in the last update.'), isNew),
+    el('h2', {textContent:t('Latest filings')}), filingList(filed, isNew)
   ];
 }
 
 const TYPES = {stock:t('US-listed stock'), etf:t('US-listed ETF'), crypto:t('Crypto'), own:t('Added by you')};
 
+// The currency totals are shown in. Falls back to dollars while its rate is not there.
+const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+const currencies = () => ['EUR', 'USD', ...Object.keys(fx?.rates ?? {}).filter(c => c !== 'USD').sort()];
+const rate = cur => rateOf(cur, fx?.usdPerEur, fx?.rates);
+const showCurrency = () => { const c = read('yx.cur'); return c && rate(c) ? c : 'USD'; };
+const shown = dollars => money(dollars / rate(showCurrency()), showCurrency());
+
 const usd = n => n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency:'USD'});
-const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${usd(Math.abs(gain))} (${number(Math.abs(pct))}%)`});
+const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${shown(Math.abs(gain))} (${number(Math.abs(pct))}%)`});
 
 const money = (n, currency = 'USD') => n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency});
 const pct = n => el('span', {className:n < 0 ? 'down' : 'up', textContent:`${n < 0 ? '−' : '+'}${number(Math.abs(n))}%`});
@@ -277,6 +323,7 @@ function breakdown(rows) {
   const offMap = a.countries.filter(c => !MAP[c.label] && c.label !== 'Crypto' && c.label !== 'Unknown');
   return [
     el('h2', {textContent:t('By holding')}), bars(a.holdings.map(x => ({...x, name:x.label}))),
+    el('h2', {textContent:t('By industry')}), bars(a.sectors.map(x => ({...x, name:t(x.label)}))),
     el('h2', {textContent:t('By country')}), worldMap(a.countries), bars(a.countries),
     offMap.length ? el('p', {className:'meta', textContent:t('Too small to show on the map: {list}.', {list:offMap.map(c => place(c.label)).join(', ')})}) : null,
     el('p', {className:'meta', textContent:t('A stock’s country is where the company has its business address. An ETF is split by the countries of what it holds.')})
@@ -298,7 +345,7 @@ function buildForm() {
   const countryRow = labelled(t('Country'), country);
   const mode = select('mode', [['shares', t('How many I bought')], ['money', t('How much money I put in')]]);
   const amount = el('input', {name:'amount', inputMode:'decimal', autocomplete:'off'});
-  const currency = select('currency', [['EUR', 'EUR (€)'], ['USD', 'USD ($)']], 'EUR');
+  const currency = select('currency', currencies().map(c => [c, c]), 'EUR');
   const amountLabel = el('span'), buyLabel = el('span');
   const buy = el('input', {name:'buy', inputMode:'decimal', autocomplete:'off'});
   const error = el('p', {className:'error', role:'alert'});
@@ -350,7 +397,7 @@ function buildForm() {
   form.onsubmit = e => {
     e.preventDefault();
     if (!picked) return;
-    if (currency.value === 'EUR' && !fx) return error.textContent = t('The euro rate is not available right now. Please use USD.');
+    if (!rate(currency.value)) return error.textContent = t('That exchange rate is not available right now. Please use USD.');
     const a = parseNumber(amount.value), b = parseNumber(buy.value);
     if (!a || !b) return error.textContent = t('Enter positive numbers without thousands separators, for example 1000 or 12,50.');
     const what = picked.type === 'own' ? {kind:'own', ticker:picked.name, name:picked.name, country:country.value}
@@ -365,7 +412,7 @@ function buildForm() {
 function backupCard() {
   const save = el('button', {type:'button', textContent:t('Save backup')});
   save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(), getFollows())], {type:'application/json'}));
+    const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(), getFollows(), showCurrency())], {type:'application/json'}));
     el('a', {href:url, download:'yxwatch-backup.json'}).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
@@ -403,14 +450,49 @@ function widgetCard() {
   return el('div', {className:'card'}, el('p', {className:'help', textContent:t('Show your portfolio on your Home Screen with the free Scriptable app. Save a backup first: the widget reads that file.')}), copy, said);
 }
 
+let editing = null; // the open edit form is kept, so a price update does not clear what was typed
+function editForm(holdings, i) {
+  const h = holdings[i], cur = h.currency ?? 'USD';
+  const field = (label, value = '') => { const input = el('input', {inputMode:'decimal', autocomplete:'off', value}); return [el('label', {}, el('span', {textContent:label}), input), input]; };
+  const error = el('p', {className:'error', role:'alert'});
+  const save = next => { editing = null; saveHoldings(holdings.map((x, j) => j === i ? next : x)); render(); };
+  const bad = () => error.textContent = t('Enter positive numbers without thousands separators, for example 1000 or 12,50.');
+  const was = [String(+h.shares.toFixed(6)), String(+h.buy.toFixed(4))];
+  const [sharesRow, shares] = field(t('Amount held'), was[0]), [buyRow, buy] = field(t('Average price ({cur})', {cur}), was[1]);
+  const [moreRow, more] = field(t('Amount bought')), [atRow, at] = field(t('At price ({cur})', {cur}));
+  const fix = el('form', {className:'pair'}, sharesRow, buyRow, el('button', {type:'submit', textContent:t('Save changes')}));
+  fix.onsubmit = e => {
+    e.preventDefault();
+    // An untouched box keeps its exact number, not the rounded one shown.
+    const a = shares.value === was[0] ? h.shares : parseNumber(shares.value), b = buy.value === was[1] ? h.buy : parseNumber(buy.value);
+    if (!a || !b) return bad();
+    save({...h, shares:a, buy:b});
+  };
+  const add = el('form', {className:'pair'}, moreRow, atRow, el('button', {type:'submit', textContent:t('Add this buy')}));
+  add.onsubmit = e => {
+    e.preventDefault();
+    const a = parseNumber(more.value), b = parseNumber(at.value);
+    if (!a || !b) return bad();
+    save(addBuy(h, a, b));
+  };
+  return el('div', {className:'edit add'}, el('strong', {textContent:t('Bought more?')}), add, el('strong', {textContent:t('Fix a mistake')}), fix, error);
+}
+
+function currencyPicker() {
+  const pick = el('select', {ariaLabel:t('Show totals in')}, ...currencies().filter(c => rate(c)).map(c => el('option', {value:c, textContent:c})));
+  pick.value = showCurrency();
+  pick.onchange = () => { write('yx.cur', pick.value); render(); };
+  return el('label', {className:'show'}, el('span', {textContent:t('Show totals in')}), pick);
+}
+
 function portfolio() {
   const holdings = getHoldings();
   const enriched = holdings.map(h => {
     if (h.kind) return h;
     const fund = etfs.find(e => e.ticker === h.ticker);
-    return {...h, etf:!!fund, countries:fund?.countries, country:companies.find(c => c.ticker === h.ticker)?.country};
+    return {...h, etf:!!fund, countries:fund?.countries, country:companies.find(c => c.ticker === h.ticker)?.country, sector:companies.find(c => c.ticker === h.ticker)?.sector};
   });
-  const s = summarize(enriched, {fx:fx?.usdPerEur, live, quotes:getKey() ? getQuotes() : {}});
+  const s = summarize(enriched, {fx:fx?.usdPerEur, rates:fx?.rates, live, quotes:getKey() ? getQuotes() : {}});
   refreshHeld(holdings);
   refreshQuotes(holdings);
   const today = new Date().toLocaleDateString('sv-SE');
@@ -432,10 +514,10 @@ function portfolio() {
         render();
       };
     } else {
-      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? t('Now {price}', {price:money(r.quote.price)}) : t('Loading price…')});
+      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? t('Now {price}', {price:shown(r.quote.price)}) : t('Loading price…')});
     }
     const remove = el('button', {type:'button', textContent:t('Remove')});
-    remove.onclick = () => { saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
+    remove.onclick = () => { editing = null; saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
     const c = r.kind ? null : companies.find(x => x.ticker === r.ticker);
     const headline = c && news.items.find(n => n.tickers.includes(r.ticker));
     const about = el('div', {className:'about meta'},
@@ -447,25 +529,28 @@ function portfolio() {
     const units = +r.shares.toFixed(6);
     const bought = t(r.kind === 'crypto' ? '{n} {unit}, bought at {price}' : units === 1 ? '{n} share, bought at {price}' : '{n} shares, bought at {price}',
       {n:units.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {maximumFractionDigits:6}), unit:r.ticker, price:money(r.buy, cur)});
+    const edit = el('button', {type:'button', textContent:t('Edit'), ariaExpanded:String(editing?.i === i)});
+    edit.onclick = () => { editing = editing?.i === i ? null : {i, node:editForm(holdings, i)}; render(); };
     return el('li', {className:'holding'},
       el('div', {}, r.kind ? el('strong', {textContent:r.name ?? r.ticker}) : el('a', {className:'tag', href:`#/${r.etf ? 'etf' : 'stock'}/${r.ticker}`, textContent:r.ticker}), c ? ` ${c.name}` : '',
         el('div', {className:'meta', textContent:`${TYPES[r.kind ?? (r.etf ? 'etf' : 'stock')]} · ${bought}`})),
-      el('div', {}, r.value === null ? el('span', {className:'meta', textContent:t('No price yet')}) : el('div', {}, `${money(r.value)} `, signed(r.gain, r.percent))),
-      priceBox, remove, about);
+      el('div', {}, r.value === null ? el('span', {className:'meta', textContent:t('No price yet')}) : el('div', {}, `${shown(r.value)} `, signed(r.gain, r.percent))),
+      priceBox, el('div', {className:'buttons'}, edit, remove), about, editing?.i === i ? editing.node : null);
   };
   const periods = [['Past day', 'day'], ['Past week', 'week'], ['Past month', 'month'], ['Past year', 'year']]
     .map(([label, k]) => [label, periodChange(s.rows, k)]).filter(x => x[1]);
   return [
     el('h1', {textContent:'Portfolio'}),
-    s.percent === null ? null : el('p', {className:'total'}, `${money(s.value)} `, signed(s.gain, s.percent)),
-    s.percent === null ? null : el('p', {className:'meta', textContent:enriched.some(h => h.currency === 'EUR') && fx ? t('Change since you bought. Totals are in USD, with 1 € = ${rate} (ECB, {date}).', {rate:fx.usdPerEur, date:fx.date}) : t('Change since you bought. Totals are in USD.')}),
+    s.percent === null ? null : el('p', {className:'total'}, `${shown(s.value)} `, signed(s.gain, s.percent)),
+    s.rows.length ? currencyPicker() : null,
+    s.percent === null ? null : el('p', {className:'meta', textContent:t('Change since you bought. Totals are in {cur}, at the latest ECB rates ({date}), so past exchange rate changes are not shown.', {cur:showCurrency(), date:fx?.date ?? '–'})}),
     periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
-    periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. Both use US dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
+    periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. These follow dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
     s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
     quoteError ? el('p', {className:'error', textContent:quoteError === 'key' ? t('Finnhub did not accept the key. Remove it and paste it again.') : quoteError === 'limit' ? t('Finnhub’s limit is reached. Wait a minute and reload.') : t('Stock prices could not be loaded. Reload to try again.')}) : null,
     coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
     s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
-    income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:usd(income.total)})) : null,
+    income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:shown(income.total)})) : null,
     s.rows.length ? el('h2', {textContent:t('Over time')}) : null, s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
     ...breakdown(s.rows),
     el('h2', {textContent:t('Add a holding')}), addForm,
@@ -487,7 +572,7 @@ async function render() {
   const mine = ++turn;
   const [, page = '', arg = ''] = location.hash.split('/');
   const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decodeURIComponent(arg)) : page === 'stock' ? await stock(decodeURIComponent(arg)) : page === 'following' ? await following()
-    : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
+    : page === 'compare' ? versus(decodeURIComponent(arg), decodeURIComponent(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio() : page === 'privacy' ? privacy()
     : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
        newsList(news.items, t('No market headlines right now.')),
        el('h2', {textContent:t('Latest company filings')}),
@@ -505,7 +590,7 @@ q.addEventListener('input', () => {
   results.hidden = !hits.length;
 });
 q.addEventListener('keydown', e => { if (e.key === 'Enter') results.querySelector('a')?.click(); });
-addEventListener('hashchange', () => { results.hidden = true; q.value = ''; render(); });
+addEventListener('hashchange', () => { seen = null; editing = null; results.hidden = true; q.value = ''; render(); });
 
 // Fixed text in index.html, and the language switch.
 document.documentElement.lang = lang;

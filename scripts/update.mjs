@@ -6,6 +6,7 @@ import {countryFromSec} from '../site/countries.js';
 import {updateEtfs} from './etfs.mjs';
 import {updateInsiders} from './insiders.mjs';
 import {nextReport} from './earnings.mjs';
+import {sector} from '../site/sectors.js';
 import {DIVIDENDS,years,buildDividends} from './dividends.mjs';
 import {SALES,PROFIT,quarters,buildResults} from './results.mjs';
 
@@ -77,6 +78,7 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
 
   const lastList = await previous('companies.json');
   const lastCountry = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.country]));
+  const lastSector = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.sector]));
   const lastNext = new Map((Array.isArray(lastList) ? lastList : []).map(c => [c.ticker, c.next]));
   let filings = 0, insiders = 0;
   const trades = (await previous('insiders.json')) ?? {}, budget = {left:600};
@@ -95,6 +97,8 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
     if (country) c.country = country;
     const next = json ? nextReport(json.filings?.recent, now) : lastNext.get(c.ticker);
     if (next) c.next = next; else delete c.next;
+    const industry = json ? sector(json.sic) : lastSector.get(c.ticker);
+    if (industry) c.sector = industry;
     c.hasFilings = true;
     recent.push(...list.filter(f => f.date >= since).map(f => ({...f, ticker:c.ticker, name:c.name})));
     filings++;

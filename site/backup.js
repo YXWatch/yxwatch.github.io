@@ -1,7 +1,7 @@
 // The portfolio as a file, so it can be moved to another phone, browser or address.
 import {isHolding} from './store.js';
 
-export const makeBackup = (holdings, follows) => JSON.stringify({app:'yxwatch', version:1, holdings, follows}, null, 1);
+export const makeBackup = (holdings, follows, show) => JSON.stringify({app:'yxwatch', version:1, holdings, follows, show}, null, 1);
 
 export function readBackup(text) {
   try {

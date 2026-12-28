@@ -12,13 +12,23 @@ export function makeHolding({mode, amount, price, ...rest}) {
   return {...rest, shares:mode === 'money' ? amount / rest.buy : amount, price:rest.kind === 'crypto' ? null : price};
 }
 
+// US dollars for one unit of a currency. fx: dollars per euro; rates: units per euro, from the ECB.
+export const rateOf = (currency, fx, rates) => !currency || currency === 'USD' ? 1 : currency === 'EUR' ? fx || null
+  : fx && rates?.[currency] ? fx / rates[currency] : null;
+
+// Another purchase of something already held: the price becomes the average.
+export function addBuy(h, shares, price) {
+  const total = h.shares + shares;
+  return {...h, shares:total, buy:(h.shares * h.buy + shares * price) / total};
+}
+
 const percent = (gain, cost) => cost ? gain / cost * 100 : null;
 
 // fx: US dollars per euro. live: {coin id: quote in USD}. quotes: {ticker: quote in USD}.
 // Without a quote, the price typed in (in the holding's currency) is used.
-export function summarize(holdings, {fx = null, live = {}, quotes = {}} = {}) {
+export function summarize(holdings, {fx = null, rates = {}, live = {}, quotes = {}} = {}) {
   const rows = holdings.map(h => {
-    const rate = h.currency === 'EUR' ? fx : 1;
+    const rate = rateOf(h.currency, fx, rates);
     const quote = h.kind === 'crypto' ? live[h.id] : !h.kind && quotes[h.ticker]?.price ? quotes[h.ticker] : null;
     const price = quote ? quote.price : h.kind === 'crypto' ? null : h.price && rate ? h.price * rate : null;
     const cost = rate ? h.buy * h.shares * rate : null;
@@ -46,7 +56,8 @@ export function allocation(rows) {
     const sum = split.reduce((s, [, w]) => s + w, 0);
     return sum ? split.map(([c, w]) => [c, r.value * w / sum]) : [[r.country ?? 'Unknown', r.value]];
   };
-  return {holdings:group(r => [[r.ticker, r.value]]), countries:group(byCountry)};
+  const bySector = r => [[r.kind === 'crypto' ? 'Crypto' : r.etf ? 'Funds' : r.sector ?? 'Unknown', r.value]];
+  return {holdings:group(r => [[r.ticker, r.value]]), countries:group(byCountry), sectors:group(bySector)};
 }
 
 // What today's holdings did over a past period (day, week, month or year), bought then or not.
