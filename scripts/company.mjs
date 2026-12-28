@@ -22,6 +22,7 @@ export const SERIES = [
   ...SALES.map(tag => ['sales', tag, 'USD']), ['profit', PROFIT, 'USD'],
   ['cashflow', 'NetCashProvidedByUsedInOperatingActivities', 'USD'],
   ['dps', 'CommonStockDividendsPerShareDeclared', 'USD-per-shares'], ['dps', 'CommonStockDividendsPerShareCashPaid', 'USD-per-shares'],
+  ['shares', 'WeightedAverageNumberOfDilutedSharesOutstanding', 'shares'], ['eps', 'EarningsPerShareDiluted', 'USD-per-shares'],
   ['cash', 'CashAndCashEquivalentsAtCarryingValue', 'USD', true],
   ['debt', 'LongTermDebtNoncurrent', 'USD', true], ['debt', 'LongTermDebt', 'USD', true]
 ];

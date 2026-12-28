@@ -12,6 +12,23 @@ export function health(years) {
   return out;
 }
 
+const change = pair => pair && pair[1] > 0 && pair[0] !== undefined ? (pair[0] - pair[1]) / pair[1] * 100 : null;
+// How year-on-year growth moved between the two latest quarters we have. [{what, now, before}]
+export function sinceLast(r) {
+  if (!r?.prev) return [];
+  return [['sales', 'Sales'], ['profit', 'Profit']].map(([field, what]) => ({what, now:change(r[field]), before:change(r.prev[field])}))
+    .filter(x => x.now !== null && x.before !== null);
+}
+
+export const margins = years => (years ?? []).filter(y => y.sales > 0 && y.profit !== undefined).map(y => ({year:y.year, margin:y.profit / y.sales * 100}));
+
+// Price divided by the last full year's earnings per share. null: no figure; 0 or less: a loss.
+export function priceEarnings(price, years) {
+  const eps = years?.at(-1)?.eps;
+  if (!price || eps === undefined) return null;
+  return eps > 0 ? price / eps : 0;
+}
+
 export const similar = (companies, c, limit = 6) => !c?.sic ? [] : companies.filter(x => x.sic === c.sic && x.ticker !== c.ticker).slice(0, limit);
 
 const growth = (figures, c) => { const s = figures[Number(c.cik)]?.sales; return s && s[1] > 0 ? (s[0] - s[1]) / s[1] * 100 : null; };

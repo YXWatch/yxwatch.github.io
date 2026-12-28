@@ -32,3 +32,19 @@ test('industries in the news and what you own through funds', () => {
   const own = lookThrough([{ticker:'NVDA', value:100}, {ticker:'VOO', value:200}], {VOO:[{name:'NVIDIA Corp', weight:10}]}, companies);
   assert.deepEqual(own, [{name:'NVIDIA CORP', value:120, via:['direct', 'VOO']}]);
 });
+
+test('change since the quarter before, margins and price to earnings', async () => {
+  const {sinceLast, margins, priceEarnings} = await import('../site/insight.js');
+  assert.deepEqual(sinceLast({sales:[120, 100], profit:[1, -1], prev:{end:'x', sales:[110, 100], profit:[1, 1]}}), [{what:'Sales', now:20, before:10}]);
+  assert.deepEqual(margins([{year:2025, sales:200, profit:-20}, {year:2024, profit:1}]), [{year:2025, margin:-10}]);
+  assert.deepEqual([priceEarnings(100, [{eps:4}]), priceEarnings(100, [{eps:-1}]), priceEarnings(100, [{}])], [25, 0, null]);
+});
+
+test('the quarter before the latest is kept too', async () => {
+  const {buildResults, quarters} = await import('../scripts/results.mjs');
+  const q = quarters(new Date('2026-12-28T00:00:00Z'));
+  const row = (val, end) => [{cik:1, val, end}];
+  const out = buildResults({'Revenues/CY2026Q3':row(12, 'b'), 'Revenues/CY2025Q3':row(10, 'x'), 'Revenues/CY2026Q2':row(11, 'a'), 'Revenues/CY2025Q2':row(10, 'y'),
+    'Revenues/CY2026Q1':row(9, 'z'), 'Revenues/CY2025Q1':row(9, 'w')}, q, new Set([1]));
+  assert.deepEqual(out[1], {end:'b', sales:[12, 10], prev:{end:'a', sales:[11, 10]}});
+});

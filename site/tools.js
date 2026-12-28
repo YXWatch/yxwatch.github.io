@@ -1,11 +1,45 @@
 // Stock page extras and portfolio tools.
-import {health, similar, lookThrough} from './insight.js';
+import {health, similar, lookThrough, sinceLast, margins, priceEarnings} from './insight.js';
+import {getKey, getQuotes, saveQuotes, fetchQuotes} from './quotes.js';
 import {WARNINGS} from './events.js';
 import {readCsv} from './csv.js';
 import {addBuy, allocation} from './portfolio.js';
 import {getHoldings, saveHoldings, getSold, practising, setPractice} from './store.js';
 import {searchCompanies} from './search.js';
 import {t, number, locale} from './i18n.js';
+
+const signed = n => `${n < 0 ? '−' : '+'}${number(Math.abs(n))}%`;
+
+function quarterChange({el, day}, r) {
+  const lines = sinceLast(r);
+  if (!lines.length) return null;
+  return el('div', {}, el('h2', {textContent:t('What changed since the quarter before')}), el('div', {className:'card'},
+    ...lines.map(x => el('div', {textContent:t('{what}: {now} on a year earlier, after {before} in the quarter to {date}', {what:t(x.what), now:signed(x.now), before:signed(x.before), date:day(r.prev.end)})}))));
+}
+
+// Uses the visitor's own Finnhub key, the same way the portfolio does.
+function peCard({el}, c, years) {
+  const out = el('div', {className:'card'});
+  const say = text => out.replaceChildren(el('strong', {textContent:t('Price compared with earnings (P/E)')}), el('div', {textContent:text}),
+    el('div', {className:'meta', textContent:t('The share price divided by last year’s earnings per share. A stock split since then would distort it. High or low is not good or bad on its own.')}));
+  const show = price => {
+    const pe = priceEarnings(price, years);
+    say(pe === null ? t('Not enough data for this company.') : pe <= 0 ? t('No P/E: the company made a loss last year.') : number(pe));
+  };
+  const key = getKey(), saved = getQuotes()[c.ticker];
+  if (years.at(-1)?.eps === undefined) say(t('Not enough data for this company.'));
+  else if (!key) say(t('Add your Finnhub key under Portfolio to see this.'));
+  else if (Date.now() - saved?.at < 600000) show(saved.price);
+  else {
+    say(t('Loading price…'));
+    fetchQuotes([c.ticker], key).then(({quotes}) => {
+      if (getKey() !== key) return;
+      saveQuotes({...getQuotes(), ...quotes});
+      quotes[c.ticker]?.price ? show(quotes[c.ticker].price) : say(t('Stock prices could not be loaded. Reload to try again.'));
+    });
+  }
+  return out;
+}
 
 const big = n => n === undefined ? '–' : n.toLocaleString(locale(), {style:'currency', currency:'USD', notation:'compact', maximumFractionDigits:1});
 
@@ -31,15 +65,27 @@ export async function deepDive(ctx, c) {
     return el('div', {className:'card'}, el('strong', {textContent:t(label)}), ...years.map(y => {
       const fill = el('i', {className:(y[field] ?? 0) < 0 ? 'neg' : ''});
       fill.style.width = `${Math.abs(y[field] ?? 0) / top * 100}%`;
-      return el('div', {className:'bar'}, el('span', {textContent:String(y.year)}), el('span', {}, fill), el('span', {textContent:field === 'dps' ? (y.dps === undefined ? '–' : `$${number(y.dps, 2)}`) : big(y[field])}));
+      const shown = field === 'dps' ? (y.dps === undefined ? '–' : `$${number(y.dps, 2)}`)
+        : field === 'shares' ? (y.shares === undefined ? '–' : y.shares.toLocaleString(locale(), {notation:'compact', maximumFractionDigits:2})) : big(y[field]);
+      return el('div', {className:'bar'}, el('span', {textContent:String(y.year)}), el('span', {}, fill), el('span', {textContent:shown}));
     }));
   };
   const near = similar(companies, c);
+  const kept = margins(years), widest = Math.max(1, ...kept.map(x => Math.abs(x.margin)));
+  const marginCard = !kept.length ? null : el('div', {className:'card'}, el('strong', {textContent:t('Profit margin: what is left of each 100 in sales')}), ...kept.map(x => {
+    const fill = el('i', {className:x.margin < 0 ? 'neg' : ''});
+    fill.style.width = `${Math.min(100, Math.abs(x.margin) / widest * 100)}%`;
+    return el('div', {className:'bar'}, el('span', {textContent:String(x.year)}), el('span', {}, fill), el('span', {textContent:`${x.margin < 0 ? '−' : ''}${number(Math.abs(x.margin))}%`}));
+  }));
   return [
+    quarterChange(ctx, ctx.figures[Number(c.cik)]),
+    peCard(ctx, c, years),
     checks.length ? el('h2', {textContent:t('Health check')}) : null,
     checks.length ? el('ul', {className:'list'}, ...checks.map(([text, yes]) => el('li', {className:'line2'}, el('strong', {className:yes ? 'up' : 'down', textContent:yes ? t('Yes') : t('No')}), el('span', {textContent:t(text)})))) : null,
     years.length ? el('h2', {textContent:t('Five years')}) : null,
-    chart('sales', 'Sales'), chart('profit', 'Profit'), chart('debt', 'Long-term debt'), chart('cash', 'Cash'), chart('dps', 'Dividends per share'),
+    chart('sales', 'Sales'), chart('profit', 'Profit'), marginCard, chart('debt', 'Long-term debt'), chart('cash', 'Cash'), chart('dps', 'Dividends per share'),
+    chart('shares', 'Number of shares'),
+    years.some(y => y.shares !== undefined) ? el('p', {className:'meta', textContent:t('Fewer shares usually means buybacks, more means new shares were issued. A stock split also makes this jump.')}) : null,
     years.length ? el('p', {className:'meta', textContent:t('Yearly figures from SEC filings. A company’s year may not match the calendar year, and a dash means the figure was not found, not that it is zero.')}) : null,
     near.length ? el('h2', {textContent:t('Similar companies')}) : null,
     near.length ? el('div', {className:'chips'}, ...near.map(x => el('a', {className:'tag', href:`#/compare/${c.ticker}/${x.ticker}`, textContent:`${x.ticker} · ${x.name}`}))) : null
@@ -118,13 +164,13 @@ function inside(ctx, rows) {
 }
 
 function soldCard(ctx) {
-  const {el, money, day} = ctx;
+  const {el, money, day, hidden} = ctx;
   const sold = getSold();
   if (!sold.length) return null;
   return el('div', {}, el('h2', {textContent:t('Sold')}), el('ul', {className:'list'}, ...[...sold].reverse().map(x => {
     const gain = (x.sell - x.buy) * x.shares;
-    return el('li', {className:'line2'}, el('span', {textContent:`${x.ticker}: ${number(x.shares, 4)} · ${day(x.date)}`}),
-      el('strong', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${money(Math.abs(gain), x.currency)}`}));
+    return el('li', {className:'line2'}, el('span', {textContent:`${x.ticker}: ${hidden ? '•••' : number(x.shares, 4)} · ${day(x.date)}`}),
+      el('strong', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${hidden ? '•••' : money(Math.abs(gain), x.currency)}`}));
   })), el('p', {className:'meta', textContent:t('Realised gain before fees and taxes, in the currency you bought in.')}));
 }
 

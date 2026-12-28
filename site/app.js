@@ -55,7 +55,7 @@ function chart(ticker, extra = {}) {
     const holder = el('div', {className:'tradingview-widget-container'}, el('div', {className:'tradingview-widget-container__widget'}),
       el('div', {className:'tradingview-widget-copyright'}, link('https://www.tradingview.com/', t('Chart by TradingView'))));
     const s = el('script', {src:'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js', async:true});
-    s.textContent = JSON.stringify({symbol:ticker.replace('-', '.'), interval:'D', theme:matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', width:'100%', height:400, ...extra});
+    s.textContent = JSON.stringify({symbol:ticker.replace('-', '.'), interval:'D', theme:(document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')), width:'100%', height:400, ...extra});
     holder.append(s);
     box.replaceChildren(holder);
   };
@@ -110,7 +110,7 @@ function versus(x, y) {
 const mineList = () => [...new Set([...getFollows(), ...getHoldings(true).filter(h => !h.kind).map(h => h.ticker)])];
 // What the other page files need from this one.
 const ui = () => ({el, link, json, day, usd, money, shown, bars, render, companies, figures, dividends, etfs, news:news.items, mine:mineList(),
-  today:new Date().toLocaleDateString('sv-SE'), currency:showCurrency(), shownRate:rate(showCurrency())});
+  today:new Date().toLocaleDateString('sv-SE'), hidden:hidden(), currency:showCurrency(), shownRate:rate(showCurrency())});
 
 async function today() {
   const mine = mineList(), {today:now} = ui();
@@ -281,7 +281,10 @@ const write = (key, value) => { try { localStorage.setItem(key, value); } catch 
 const currencies = () => ['EUR', 'USD', ...Object.keys(fx?.rates ?? {}).filter(c => c !== 'USD').sort()];
 const rate = cur => rateOf(cur, fx?.usdPerEur, fx?.rates);
 const showCurrency = () => { const c = read('yx.cur'); return c && rate(c) ? c : 'USD'; };
-const shown = dollars => money(dollars / rate(showCurrency()), showCurrency());
+const inCurrency = dollars => money(dollars / rate(showCurrency()), showCurrency());
+// "Hide amounts" covers what is yours; percentages and market prices stay.
+const hidden = () => read('yx.hide') === '1';
+const shown = dollars => hidden() ? '•••' : inCurrency(dollars);
 
 const usd = n => n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', {style:'currency', currency:'USD'});
 const signed = (gain, pct) => el('span', {className:gain < 0 ? 'down' : 'up', textContent:`${gain < 0 ? '−' : '+'}${shown(Math.abs(gain))} (${number(Math.abs(pct))}%)`});
@@ -548,6 +551,12 @@ function currencyPicker() {
   return el('label', {className:'show'}, el('span', {textContent:t('Show totals in')}), pick);
 }
 
+function hideButton() {
+  const b = el('button', {type:'button', textContent:hidden() ? t('Show amounts') : t('Hide amounts'), ariaPressed:String(hidden())});
+  b.onclick = () => { write('yx.hide', hidden() ? '' : '1'); editing = null; render(); };
+  return el('div', {}, b);
+}
+
 function portfolio() {
   const holdings = getHoldings();
   const enriched = holdings.map(h => {
@@ -577,7 +586,7 @@ function portfolio() {
         render();
       };
     } else {
-      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? t('Now {price}', {price:shown(r.quote.price)}) : t('Loading price…')});
+      priceBox = el('span', {className:'meta', textContent:r.quote?.price ? t('Now {price}', {price:inCurrency(r.quote.price)}) : t('Loading price…')});
     }
     const remove = el('button', {type:'button', textContent:t('Remove')});
     remove.onclick = () => { editing = null; saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
@@ -596,9 +605,9 @@ function portfolio() {
     edit.onclick = () => { editing = editing?.i === i ? null : {i, node:editForm(holdings, i)}; render(); };
     return el('li', {className:'holding'},
       el('div', {}, r.kind ? el('strong', {textContent:r.name ?? r.ticker}) : el('a', {className:'tag', href:`#/${r.etf ? 'etf' : 'stock'}/${r.ticker}`, textContent:r.ticker}), c ? ` ${c.name}` : '',
-        el('div', {className:'meta', textContent:`${TYPES[r.kind ?? (r.etf ? 'etf' : 'stock')]} · ${bought}`})),
+        el('div', {className:'meta', textContent:`${TYPES[r.kind ?? (r.etf ? 'etf' : 'stock')]}${hidden() ? '' : ` · ${bought}`}`})),
       el('div', {}, r.value === null ? el('span', {className:'meta', textContent:t('No price yet')}) : el('div', {}, `${shown(r.value)} `, signed(r.gain, r.percent))),
-      priceBox, el('div', {className:'buttons'}, edit, remove), about, editing?.i === i ? editing.node : null);
+      priceBox, el('div', {className:'buttons'}, hidden() ? null : edit, remove), about, editing?.i === i && !hidden() ? editing.node : null);
   };
   const periods = [['Past day', 'day'], ['Past week', 'week'], ['Past month', 'month'], ['Past year', 'year']]
     .map(([label, k]) => [label, periodChange(s.rows, k)]).filter(x => x[1]);
@@ -606,6 +615,7 @@ function portfolio() {
     el('h1', {textContent:'Portfolio'}),
     s.percent === null ? null : el('p', {className:'total'}, `${shown(s.value)} `, signed(s.gain, s.percent)),
     s.rows.length ? currencyPicker() : null,
+    s.rows.length ? hideButton() : null,
     s.percent === null ? null : el('p', {className:'meta', textContent:t('Change since you bought. Totals are in {cur}, at the latest ECB rates ({date}), so past exchange rate changes are not shown.', {cur:showCurrency(), date:fx?.date ?? '–'})}),
     periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
     periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. These follow dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
@@ -666,6 +676,18 @@ q.placeholder = q.ariaLabel = t('Search US stocks and ETFs');
 const switcher = document.querySelector('#lang');
 switcher.textContent = lang === 'de' ? 'English' : 'Deutsch';
 switcher.onclick = () => { setLang(lang === 'de' ? 'en' : 'de'); location.reload(); };
+
+// Light, dark, or whatever the device says.
+const themeButton = document.querySelector('#theme');
+const THEMES = {'':['◐', 'Colours: automatic'], light:['☀', 'Colours: light'], dark:['☾', 'Colours: dark']};
+function paintTheme() {
+  const now = Object.hasOwn(THEMES, read('yx.theme') ?? '') ? read('yx.theme') ?? '' : '';
+  document.documentElement.dataset.theme = now;
+  themeButton.textContent = THEMES[now][0];
+  themeButton.title = themeButton.ariaLabel = t(THEMES[now][1]);
+}
+themeButton.onclick = () => { const order = Object.keys(THEMES); write('yx.theme', order[(order.indexOf(document.documentElement.dataset.theme) + 1) % order.length]); paintTheme(); };
+paintTheme();
 
 // Delete any price key and prices saved by an earlier version.
 try { localStorage.removeItem('yx.pricekey'); localStorage.removeItem('yx.quotes'); } catch {}
