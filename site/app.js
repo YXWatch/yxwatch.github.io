@@ -147,7 +147,7 @@ function calendarButton(tickers) {
     el('a', {href:url, download:'yxwatch.ics'}).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
-  return el('div', {}, b, el('p', {className:'meta', textContent:t('{n} dates: estimated report days of your stocks and Fed decision days. The file does not update itself.', {n:events.length})}));
+  return el('div', {className:'calendar'}, b, el('p', {className:'meta', textContent:t('{n} dates: estimated report days of your stocks and Fed decision days. The file does not update itself.', {n:events.length})}));
 }
 
 async function today() {

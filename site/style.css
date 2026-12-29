@@ -77,3 +77,8 @@ button[aria-pressed=true]{border-color:currentColor}
 .add>ul:empty,.add>div:empty{display:none}
 .tabs{display:flex;gap:6px;margin:8px 0 16px;border-bottom:1px solid var(--line)}.tabs a{padding:8px 12px;color:var(--dim);text-decoration:none;border-bottom:2px solid transparent}.tabs a.on{color:inherit;border-color:var(--accent);font-weight:600}
 button.mute{font-size:.75rem;padding:.1rem .5rem;opacity:.65;font-weight:normal}
+.card+.card{margin-top:10px}.periods>.card+.card{margin-top:0}
+.calendar{margin-top:10px}
+.line2>span:has(>strong){flex:none;max-width:55%}.line2 span>strong{white-space:nowrap}
+.card .bar.year{grid-template-columns:48px 1fr 88px}
+.list li.versus{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:.9rem;overflow-wrap:break-word}

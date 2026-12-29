@@ -1,8 +1,10 @@
 // Portfolio arithmetic. Holdings are in USD or EUR; totals are in USD.
-export function parseNumber(text) {
+import {lang} from './i18n.js';
+export function parseNumber(text, german = lang === 'de') {
   const s = String(text).trim();
-  // "1,000" could mean one or a thousand, so it is refused.
-  if (!/^\d+([.,]\d+)?$/.test(s) || /^[1-9]\d{0,2},\d{3}$/.test(s)) return null;
+  // "1,000" in English and "1.000" in German could mean one or a thousand, so it is refused.
+  const grouped = german ? /^[1-9]\d{0,2}\.\d{3}$/ : /^[1-9]\d{0,2},\d{3}$/;
+  if (!/^\d+([.,]\d+)?$/.test(s) || grouped.test(s)) return null;
   const n = Number(s.replace(',', '.'));
   return n > 0 && Number.isFinite(n) ? n : null;
 }

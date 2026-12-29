@@ -32,3 +32,13 @@ test('holdings are saved, and bad stored data is ignored', () => {
   m.set('yx.holdings', JSON.stringify([{ticker:'A', buy:'x', shares:2}, null]));
   assert.deepEqual(getHoldings(), []);
 });
+
+test('in German a dot groups thousands and a comma is always the decimal mark', () => {
+  assert.equal(parseNumber('1.000', true), null);
+  assert.equal(parseNumber('2.500', true), null);
+  assert.equal(parseNumber('1,000', true), 1);
+  assert.equal(parseNumber('1,234', true), 1.234);
+  assert.equal(parseNumber('0.125', true), 0.125);
+  assert.equal(parseNumber('12.5', true), 12.5);
+  assert.equal(parseNumber('1.000', false), 1);
+});
