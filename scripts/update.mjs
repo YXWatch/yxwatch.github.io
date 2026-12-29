@@ -16,7 +16,7 @@ import {SPLIT_TAG, splitPeriods, buildSplits, mergeSplits} from './splits.mjs';
 
 // One combined search: GDELT often refuses repeated requests from shared servers.
 const QUERY = '("stock market" OR "Wall Street" OR "stock price" OR "quarterly earnings" OR "shares rose" OR "shares fell")';
-const RETRY_WAITS = [10000, 30000, 60000];
+const RETRY_WAITS = [10000, 30000, 60000, 120000];
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
 // Widely held names that the size cut would leave out.
 const EXTRA = ['TSM','ASML','BABA','NVO','SAP','TM','SONY','SHOP','ARM','PDD','SPOT','RIVN','SOFI','GME','AMC','HOOD','PLTR','RDDT','SNAP','U'];
