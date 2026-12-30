@@ -7,6 +7,6 @@ export function readBackup(text) {
   try {
     const v = JSON.parse(text);
     if (v?.app !== 'yxwatch' || !Array.isArray(v.holdings)) return null;
-    return {holdings:v.holdings.filter(isHolding), sold:Array.isArray(v.sold) ? v.sold : [], follows:(Array.isArray(v.follows) ? v.follows : []).filter(x => typeof x === 'string')};
+    return {show:typeof v.show === 'string' ? v.show : null, holdings:v.holdings.filter(isHolding), sold:Array.isArray(v.sold) ? v.sold : [], follows:(Array.isArray(v.follows) ? v.follows : []).filter(x => typeof x === 'string')};
   } catch { return null; }
 }

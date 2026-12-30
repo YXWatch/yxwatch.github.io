@@ -4,7 +4,7 @@ import {health, similar, lookThrough, sinceLast, margins, priceEarnings} from '.
 import {getKey, getQuotes, saveQuotes, fetchQuotes} from './quotes.js';
 import {WARNINGS} from './events.js';
 import {readCsv} from './csv.js';
-import {addBuy, allocation} from './portfolio.js';
+import {addBuy, allocation, parseNumber} from './portfolio.js';
 import {getHoldings, saveHoldings, getSold, practising, setPractice} from './store.js';
 import {searchCompanies} from './search.js';
 import {t, number, locale} from './i18n.js';
@@ -106,7 +106,7 @@ function importCard(ctx) {
       const list = getHoldings();
       for (const r of found.rows) {
         const i = list.findIndex(h => !h.kind && h.ticker === r.ticker && (h.currency ?? 'USD') === r.currency);
-        if (i < 0) list.push({ticker:r.ticker, currency:r.currency, buy:r.buy, shares:r.shares, price:null});
+        if (i < 0) list.push({ticker:r.ticker, currency:r.currency, buy:r.buy, shares:r.shares, price:null, added:new Date().toLocaleDateString('sv-SE')});
         // The file gives no day for these, so the exchange rate split is left out for this holding.
         else list[i] = addBuy(addLot(list[i], r.shares, r.buy), r.shares, r.buy);
       }
@@ -130,8 +130,8 @@ function whatIf(ctx, rows) {
   const hits = el('ul', {className:'chips plain'}), out = el('div');
   let picked = null;
   const paint = () => {
-    const n = Number(money.value.replace(',', '.'));
-    if (!picked || !(n > 0)) return out.replaceChildren();
+    const n = parseNumber(money.value);
+    if (!picked || !n) return out.replaceChildren(money.value.trim() && !n ? el('p', {className:'error', textContent:t('Enter positive numbers without thousands separators, for example 1000 or 12,50.')}) : '');
     const fund = etfs.find(e => e.ticker === picked.ticker);
     const extra = {ticker:picked.ticker, value:n * shownRate, etf:!!fund, countries:fund?.countries, country:picked.country, sector:picked.sector};
     const a = allocation([...rows, extra]);

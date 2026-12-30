@@ -56,7 +56,7 @@ const filingList = (items, isNew = () => false) => !items.length ? el('p', {clas
 function followButton(ticker) {
   const b = el('button', {type:'button'});
   const paint = () => { const on = getFollows().includes(ticker); b.textContent = on ? t('Following') : t('Follow'); b.setAttribute('aria-pressed', on); };
-  b.onclick = () => { toggleFollow(ticker); paint(); };
+  b.onclick = () => { toggleFollow(ticker); paint(); keepPushCurrent(); };
   paint();
   return b;
 }
@@ -250,7 +250,7 @@ async function etf(ticker) {
   if (!d) return [el('p', {textContent:t('ETF not found.')}), el('a', {href:'#/etfs', textContent:t('All ETFs')})];
   const countries = Object.entries(d.countries).map(([label, share]) => ({label, share})).filter(c => c.share >= 0.05).sort((a, b) => b.share - a.share);
   return [
-    el('h1', {textContent:`${d.ticker} · ${d.name}`}),
+    el('div', {className:'title'}, el('h1', {textContent:`${d.ticker} · ${d.name}`}), el('div', {className:'actions'}, addButton({type:'etf', ticker:d.ticker, name:d.name}))),
     el('h2', {textContent:t('Past performance')}),
     chart(d.ticker, {range:'12M', withdateranges:true}),
     el('div', {className:'card'}, ...d.returns.map((r, i) => r === null ? null : el('div', {}, `${monthOf(d.asOf, 2 - i)}: `, pct(r))).filter(Boolean),
@@ -618,8 +618,8 @@ function backupCard() {
     const data = readBackup(await file.files[0].text());
     file.value = '';
     if (!data) return note.textContent = t('That file is not a YXWatch backup.');
-    if (getHoldings().length && !confirm(t('Replace the portfolio and followed stocks in this browser with the backup?'))) return;
-    saveHoldings(data.holdings, true); saveSold(data.sold, true); saveFollows(data.follows); write('yx.backup', isoToday()); render();
+    if ((getHoldings(true).length || getSold(true).length || getFollows().length) && !confirm(t('Replace the portfolio and followed stocks in this browser with the backup?'))) return;
+    saveHoldings(data.holdings, true); saveSold(data.sold, true); saveFollows(data.follows); if (data.show) write('yx.cur', data.show); write('yx.backup', isoToday()); render();
   };
   const load = el('button', {type:'button', textContent:t('Restore backup')});
   load.onclick = () => file.click();
@@ -820,7 +820,15 @@ const privacy = () => [el('h1', {textContent:t('Privacy')}),
 let turn = 0;
 // A mistyped link must not break the page.
 const decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+let synced = null;
+function keepPushCurrent() {
+  const list = mineList(), key = list.join();
+  if (synced !== null && key !== synced) syncPush(list).catch(() => {});
+  synced = key;
+}
+
 async function render() {
+  keepPushCurrent();
   const mine = ++turn;
   const [, page = '', arg = ''] = location.hash.split('/');
   const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decode(arg)) : page === 'stock' ? await stock(decode(arg)) : page === 'following' ? await following()

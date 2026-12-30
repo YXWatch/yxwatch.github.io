@@ -69,3 +69,30 @@ test('lock screen and countdown sizes show something', async () => {
   const next = await run({...stored, 'yxw.follows':'["ZZZ"]'}, {parameter:'next'});
   assert.ok(next.texts.some(x => x.startsWith('ZZZ ')), next.texts.join('|'));
 });
+
+// Runs the menu inside Scriptable, picking "Import portfolio backup" and then closing the file picker.
+test('closing the file picker does not crash the widget setup', async () => {
+  const titles = [];
+  function Alert() { this.addAction = () => {}; this.addCancelAction = () => {}; this.presentSheet = async () => 1;
+    this.presentAlert = async () => { titles.push(this.title); return 0; }; }
+  const DocumentPicker = {openFile:async () => { throw new Error('cancelled'); }};
+  const nothing = () => ({addText:() => ({}), addSpacer() {}, addStack:nothing});
+  const color = function () {}; color.dynamic = () => ({});
+  await new AsyncFunction('Keychain', 'Alert', 'DocumentPicker', 'FileManager', 'ListWidget', 'Color', 'Font', 'config', 'Script', 'args', 'Request', source)(
+    {contains:() => false, set() {}, remove() {}}, Alert, DocumentPicker, {}, function () { Object.assign(this, nothing(), {presentMedium() {}}); },
+    color, {boldSystemFont() {}, systemFont() {}}, {}, {complete() {}}, {}, class {});
+  assert.ok(titles.some(t => /backup file/i.test(t)), 'says what to pick first');
+});
+
+test('the countdown words one day and today correctly', async () => {
+  const day = n => new Date(Date.now() + n * 86400000).toLocaleDateString('sv-SE');
+  const next = {AAA:day(0), BBB:day(1), ZZZ:day(5)};
+  const texts = [];
+  const stack = () => ({addText(s) { texts.push(s); return {}; }, addSpacer() {}, addStack:stack});
+  class Request { async loadString() { this.response = {statusCode:200}; return JSON.stringify({next}); } }
+  const color = function () {}; color.dynamic = () => ({});
+  await new AsyncFunction('Keychain', 'Request', 'ListWidget', 'Color', 'Font', 'config', 'Script', 'args', source)(
+    {contains:k => k === 'yxw.follows', get:() => '["AAA","BBB","ZZZ"]'}, Request, function () { Object.assign(this, stack()); }, color,
+    {boldSystemFont() {}, systemFont() {}}, {runsInWidget:true, widgetFamily:'medium'}, {setWidget() {}, complete() {}}, {widgetParameter:'next'});
+  assert.ok(texts.includes('AAA today') && texts.includes('BBB tomorrow') && texts.includes('ZZZ in 5 days'), texts.join('|'));
+});

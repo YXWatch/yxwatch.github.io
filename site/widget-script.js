@@ -92,6 +92,8 @@ async function headlines(w, family, holdings) {
   return w;
 }
 
+const when = n => n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
+
 // Days until the next expected report among held and followed stocks.
 async function countdown(w, holdings) {
   const mine = new Set([...JSON.parse(get('follows') || '[]'), ...holdings.filter(h => !h.kind).map(h => h.ticker)]);
@@ -104,8 +106,8 @@ async function countdown(w, holdings) {
     .filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1]);
   if (!soon.length) { line(w, 'No report dates for your stocks.', 13).lineLimit = 3; return w; }
   line(w, 'Next report (estimate)', 11, dim);
-  line(w, `${soon[0][0]} ${soon[0][1] === 0 ? 'today' : soon[0][1] === 1 ? 'tomorrow' : `in ${soon[0][1]} days`}`, 17, ink, true);
-  for (const [t, n] of soon.slice(1, 3)) line(w, `${t} in ${n} days`, 11, dim);
+  line(w, `${soon[0][0]} ${when(soon[0][1])}`, 17, ink, true);
+  for (const [t, n] of soon.slice(1, 3)) line(w, `${t} ${when(n)}`, 11, dim);
   return w;
 }
 
@@ -173,7 +175,14 @@ async function ask(title, message) {
 }
 
 async function importBackup() {
-  const file = await DocumentPicker.openFile();
+  const first = new Alert();
+  first.title = 'Now pick your backup file';
+  first.message = 'Choose yxwatch-backup.json. You save it on the website under Portfolio, Tools.';
+  first.addAction('Choose file');
+  first.addCancelAction('Skip');
+  if (await first.presentAlert() === -1) return;
+  let file;
+  try { file = await DocumentPicker.openFile(); } catch { return; } // closed without picking
   let v = null;
   try { v = JSON.parse(FileManager.local().readString(file)); } catch {}
   const list = v?.app === 'yxwatch' && Array.isArray(v.holdings) ? v.holdings.filter(h => h && h.ticker && h.buy > 0 && h.shares > 0) : null;
