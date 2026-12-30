@@ -136,7 +136,7 @@ function whatIf(ctx, rows) {
     const extra = {ticker:picked.ticker, value:n * shownRate, etf:!!fund, countries:fund?.countries, country:picked.country, sector:picked.sector};
     const a = allocation([...rows, extra]);
     out.replaceChildren(el('h3', {textContent:t('By industry')}), bars(a.sectors.map(x => ({...x, name:t(x.label)}))),
-      el('h3', {textContent:t('By holding')}), bars(a.holdings.slice(0, 8).map(x => ({...x, name:x.label}))));
+      el('h3', {textContent:t('By holding')}), bars(a.holdings.slice(0, 8).map(x => ({...x, name:x.label === 'Cash' ? t('Cash') : x.label}))));
   };
   input.oninput = () => {
     picked = null;

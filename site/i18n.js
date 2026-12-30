@@ -9,7 +9,7 @@ export const t = (text, vars = {}) => (lang === 'de' ? DE[text] ?? text : text).
 // Country names come from the data in English; the browser knows them in German.
 let regions = null;
 export function place(name) {
-  if (lang !== 'de' || name === 'Crypto' || name === 'Unknown') return t(name);
+  if (lang !== 'de' || name === 'Cash' || name === 'Crypto' || name === 'Unknown') return t(name);
   if (!regions) {
     regions = new Map();
     const en = new Intl.DisplayNames(['en'], {type:'region'}), de = new Intl.DisplayNames(['de'], {type:'region'});
@@ -23,6 +23,23 @@ export function place(name) {
 }
 
 export const DE = {
+"Later": "Später",
+"Your last backup is from {date}.": "Deine letzte Sicherung ist vom {date}.",
+"You have not saved a backup yet. Your portfolio lives only in this browser.": "Du hast noch keine Sicherung gespeichert. Dein Portfolio liegt nur in diesem Browser.",
+"Amount of cash": "Bargeldbetrag",
+"Add cash": "Bargeld hinzufügen",
+"Amount of cash in {cur}": "Bargeld in {cur}",
+"Got it": "Verstanden",
+"New here? Three steps": "Neu hier? Drei Schritte",
+"How it works": "So funktioniert’s",
+"Put YXWatch on your Home Screen": "Lege YXWatch auf deinen Home-Bildschirm",
+"On iPhone, open this page in Safari, tap Share, then “Add to Home Screen”. Do this first: the Home Screen app keeps its own data.": "Öffne diese Seite auf dem iPhone in Safari, tippe auf Teilen und dann auf „Zum Home-Bildschirm“. Mach das zuerst: Die App auf dem Home-Bildschirm speichert ihre eigenen Daten.",
+"Follow a stock": "Folge einer Aktie",
+"Search for a company at the top, open it and tap Follow. Its news then shows under My stocks.": "Suche oben nach einem Unternehmen, öffne es und tippe auf Folgen. Die Nachrichten stehen dann unter „Meine Aktien“.",
+"Add what you own": "Trage ein, was du besitzt",
+"Open Portfolio, search for what you bought and enter how much. It stays on your device.": "Öffne Portfolio, suche, was du gekauft hast, und gib an, wie viel. Es bleibt auf deinem Gerät.",
+"No new headlines since {when}. The news source or the updates may be stuck.": "Keine neuen Schlagzeilen seit {when}. Die Nachrichtenquelle oder die Aktualisierung hängt vielleicht.",
+"Only my stocks": "Nur meine Aktien",
 "Hide this site": "Seite ausblenden",
 "Hide {source}": "{source} ausblenden",
 "Hidden sites (tap to show again):": "Ausgeblendete Seiten (zum Einblenden antippen):",

@@ -53,6 +53,10 @@ export function yearly(row, today) {
   return days >= 365 ? (Math.pow(1 + row.percent / 100, 365 / days) - 1) * 100 : null;
 }
 
+// A backup is due when none was ever saved or the last is a month old; "Later" waits two weeks.
+export const backupDue = (last, later, today) => !(later && Date.parse(today) - Date.parse(later) < 14 * DAY)
+  && (!last || Date.parse(today) - Date.parse(last) >= 30 * DAY);
+
 export const noteDue = (h, today) => {
   const since = h.note?.seen ?? h.date ?? h.added;
   return Boolean(h.note?.text && since) && Date.parse(today) - Date.parse(since) >= 183 * DAY;
@@ -64,10 +68,10 @@ export function concentration(rows, funds, companies) {
   if (!total) return {companies:[], sectors:[]};
   const fundNames = new Set(priced.filter(r => r.etf).map(r => r.ticker));
   const parts = [...lookThrough(rows, funds, companies).filter(x => !fundNames.has(x.name)),
-    ...priced.filter(r => r.kind).map(r => ({name:r.name ?? r.ticker, value:r.value}))];
+    ...priced.filter(r => r.kind && r.kind !== 'cash').map(r => ({name:r.name ?? r.ticker, value:r.value}))];
   return {
     companies:parts.map(x => ({name:x.name, share:x.value / total * 100})).filter(x => x.share >= TOO_MUCH.company).sort((a, b) => b.share - a.share),
-    sectors:allocation(rows).sectors.filter(x => x.share >= TOO_MUCH.sector && !['Funds', 'Unknown', 'Crypto'].includes(x.label))
+    sectors:allocation(rows).sectors.filter(x => x.share >= TOO_MUCH.sector && !['Funds', 'Unknown', 'Crypto', 'Cash'].includes(x.label))
   };
 }
 

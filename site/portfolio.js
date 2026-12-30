@@ -40,7 +40,9 @@ export function summarize(holdings, {fx = null, rates = {}, live = {}, quotes = 
   });
   const priced = rows.filter(r => r.value !== null);
   const value = priced.reduce((s, r) => s + r.value, 0), cost = priced.reduce((s, r) => s + r.cost, 0);
-  return {rows, value, cost, gain:value - cost, percent:percent(value - cost, cost), unpriced:rows.length - priced.length};
+  // Cash gains nothing, so it stays out of the percentage.
+  const invested = priced.reduce((s, r) => s + (r.kind === 'cash' ? 0 : r.cost), 0);
+  return {rows, value, cost, gain:value - cost, percent:percent(value - cost, invested), unpriced:rows.length - priced.length};
 }
 
 export function allocation(rows) {
@@ -54,11 +56,12 @@ export function allocation(rows) {
   // An ETF is split over the countries of what it holds.
   const byCountry = r => {
     if (r.kind === 'crypto') return [['Crypto', r.value]];
+    if (r.kind === 'cash') return [['Cash', r.value]];
     const split = Object.entries(r.countries ?? {}).filter(([, w]) => w > 0);
     const sum = split.reduce((s, [, w]) => s + w, 0);
     return sum ? split.map(([c, w]) => [c, r.value * w / sum]) : [[r.country ?? 'Unknown', r.value]];
   };
-  const bySector = r => [[r.kind === 'crypto' ? 'Crypto' : r.etf ? 'Funds' : r.sector ?? 'Unknown', r.value]];
+  const bySector = r => [[r.kind === 'crypto' ? 'Crypto' : r.kind === 'cash' ? 'Cash' : r.etf ? 'Funds' : r.sector ?? 'Unknown', r.value]];
   return {holdings:group(r => [[r.ticker, r.value]]), countries:group(byCountry), sectors:group(bySector)};
 }
 

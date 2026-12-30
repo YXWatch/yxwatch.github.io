@@ -82,3 +82,13 @@ button.mute{font-size:.75rem;padding:.1rem .5rem;opacity:.65;font-weight:normal}
 .line2>span:has(>strong){flex:none;max-width:55%}.line2 span>strong{white-space:nowrap}
 .card .bar.year{grid-template-columns:48px 1fr 88px}
 .list li.versus{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:.9rem;overflow-wrap:break-word}
+.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.actions button{white-space:nowrap}
+.guide ol{padding-left:20px}.guide li{margin:10px 0}
+/* On a phone the menu sits at the bottom, within reach of a thumb. */
+@media (max-width:600px){
+  nav:not(.tabs){position:fixed;z-index:5;left:0;right:0;bottom:0;display:flex;flex-wrap:nowrap;gap:0;background:var(--card);border-top:1px solid var(--line);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  nav:not(.tabs) a{flex:1;min-width:0;min-height:54px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:.75rem;line-height:1.2;padding:4px 2px;border-top:2px solid transparent}
+  nav:not(.tabs) a.on{border-top-color:var(--accent)}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .title{flex-wrap:wrap}
+}

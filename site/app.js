@@ -14,7 +14,7 @@ import {loadCoins, fetchLive} from './crypto.js';
 import {describe} from './results.js';
 import {searchCompanies, searchAssets} from './search.js';
 import {t, place, number, lang, setLang, locale} from './i18n.js';
-import {fxParts, addLot, yearly} from './yours.js';
+import {fxParts, addLot, yearly, backupDue} from './yours.js';
 import {icsFile, stockEvents} from './ics.js';
 import {splitCards, noteCards, fxLine, fxSummary, crowded, timelineCard, yearsNeeded, benchmarkCard} from './yours-ui.js';
 
@@ -58,6 +58,14 @@ function followButton(ticker) {
   const paint = () => { const on = getFollows().includes(ticker); b.textContent = on ? t('Following') : t('Follow'); b.setAttribute('aria-pressed', on); };
   b.onclick = () => { toggleFollow(ticker); paint(); };
   paint();
+  return b;
+}
+
+// From a stock's page straight to the form, with it already picked.
+let toAdd = null, showForm = false;
+function addButton(asset) {
+  const b = el('button', {type:'button', textContent:t('Add to portfolio')});
+  b.onclick = () => { addForm = null; toAdd = asset; location.hash = '#/portfolio/holdings'; };
   return b;
 }
 
@@ -196,7 +204,7 @@ async function stock(ticker) {
   if (c.hasFilings) filings = await json(`data/filings/${c.ticker}.json`).then(d => d.items).catch(() => null);
   const insiders = c.hasFilings ? await json(`data/insiders/${c.ticker}.json`).then(d => d.items).catch(() => null) : null;
   return [
-    el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), followButton(c.ticker)),
+    el('div', {className:'title'}, el('h1', {textContent:`${c.ticker} · ${c.name}`}), el('div', {className:'actions'}, followButton(c.ticker), addButton({type:'stock', ticker:c.ticker, name:c.name}))),
     about(ui(), c), warningCard(ui(), c),
     comparePicker(c.ticker),
     chart(c.ticker),
@@ -289,6 +297,43 @@ function unseen(urls) {
   if (!seen) { try { seen = new Set(JSON.parse(read('yx.seen')) ?? []); } catch { seen = new Set(); } }
   write('yx.seen', JSON.stringify([...new Set([...urls, ...seen])].slice(0, 600)));
   return url => seen.size > 0 && !seen.has(url);
+}
+
+// Three steps for someone who is new. Shown until dismissed or something is followed or held.
+function guideCard(always) {
+  if (!always && (read('yx.guide') === '1' || mineList().length || getHoldings(true).length)) return null;
+  const other = el('button', {type:'button', textContent:lang === 'de' ? 'Show in English' : 'Auf Deutsch anzeigen'});
+  other.onclick = () => { setLang(lang === 'de' ? 'en' : 'de'); location.reload(); };
+  const done = el('button', {type:'button', textContent:t('Got it')});
+  done.onclick = () => { write('yx.guide', '1'); if (always) location.hash = '#/'; else render(); };
+  const step = (title, text, go) => el('li', {}, el('strong', {textContent:t(title)}), el('div', {textContent:t(text)}), go);
+  const to = (href, text) => el('a', {className:'tag', href, textContent:t(text)});
+  return el('div', {className:'card guide'}, el('strong', {textContent:t('New here? Three steps')}),
+    el('ol', {},
+      step('Put YXWatch on your Home Screen', 'On iPhone, open this page in Safari, tap Share, then “Add to Home Screen”. Do this first: the Home Screen app keeps its own data.'),
+      step('Follow a stock', 'Search for a company at the top, open it and tap Follow. Its news then shows under My stocks.', to('#/following', 'My stocks')),
+      step('Add what you own', 'Open Portfolio, search for what you bought and enter how much. It stays on your device.', to('#/portfolio/holdings', 'Portfolio'))),
+    el('div', {className:'chips'}, done, other));
+}
+
+const STALE_HOURS = 6;
+const staleNote = () => Date.now() - Date.parse(news.updated) > STALE_HOURS * 3600000
+  ? el('div', {className:'card warn', textContent:t('No new headlines since {when}. The news source or the updates may be stuck.', {when:when(news.updated)})}) : null;
+
+function market() {
+  const mine = mineList();
+  const only = mine.length > 0 && read('yx.mineonly') === '1';
+  const box = el('input', {type:'checkbox', checked:only});
+  box.onchange = () => { write('yx.mineonly', box.checked ? '1' : ''); render(); };
+  const items = only ? news.items.filter(a => a.tickers.some(x => mine.includes(x))) : news.items;
+  const filings = only ? latest.items.filter(f => mine.includes(f.ticker)) : latest.items;
+  return [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
+    staleNote(), guideCard(false),
+    mine.length ? el('label', {className:'check'}, box, ` ${t('Only my stocks')}`) : null,
+    mutedList(),
+    newsList(items, only ? t('No headlines for your stocks in the last update.') : t('No market headlines right now.')),
+    el('h2', {textContent:t('Latest company filings')}),
+    filingList(filings.map(f => ({...f, prefix:`${f.ticker} · ${f.name}: `})))];
 }
 
 async function following() {
@@ -413,9 +458,9 @@ function worldMap(countries) {
 function breakdown(rows) {
   const a = allocation(rows);
   if (!a.holdings.length) return [];
-  const offMap = a.countries.filter(c => !MAP[c.label] && c.label !== 'Crypto' && c.label !== 'Unknown');
+  const offMap = a.countries.filter(c => !MAP[c.label] && !['Crypto', 'Cash', 'Unknown'].includes(c.label));
   return [
-    el('h2', {textContent:t('By holding')}), bars(a.holdings.map(x => ({...x, name:x.label}))),
+    el('h2', {textContent:t('By holding')}), bars(a.holdings.map(x => ({...x, name:x.label === 'Cash' ? t('Cash') : x.label}))),
     el('h2', {textContent:t('By industry')}), bars(a.sectors.map(x => ({...x, name:t(x.label)}))),
     el('h2', {textContent:t('By country')}), worldMap(a.countries), bars(a.countries),
     offMap.length ? el('p', {className:'meta', textContent:t('Too small to show on the map: {list}.', {list:offMap.map(c => place(c.label)).join(', ')})}) : null,
@@ -505,16 +550,68 @@ function buildForm() {
     addForm = null;
     render();
   };
+  form.choose = choose;
   return form;
+}
+
+const isoToday = () => new Date().toLocaleDateString('sv-SE');
+function saveBackup() {
+  const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(true), getFollows(), showCurrency(), getSold(true))], {type:'application/json'}));
+  el('a', {href:url, download:'yxwatch-backup.json'}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  write('yx.backup', isoToday());
+}
+
+function backupReminder() {
+  const last = read('yx.backup');
+  if (practising() || !getHoldings(true).length || !backupDue(last, read('yx.backup.later'), isoToday())) return null;
+  const save = el('button', {type:'button', textContent:t('Save backup')});
+  save.onclick = () => { saveBackup(); render(); };
+  const later = el('button', {type:'button', textContent:t('Later')});
+  later.onclick = () => { write('yx.backup.later', isoToday()); render(); };
+  return el('div', {className:'card warn'},
+    el('p', {textContent:last ? t('Your last backup is from {date}.', {date:day(last)}) : t('You have not saved a backup yet. Your portfolio lives only in this browser.')}),
+    el('div', {className:'chips'}, save, later));
+}
+
+// Money not invested. One line for each currency.
+function cashForm() {
+  const amount = el('input', {inputMode:'decimal', autocomplete:'off', name:'cash'});
+  const currency = el('select', {name:'cashcur'}, ...currencies().map(c => el('option', {value:c, textContent:c})));
+  currency.value = 'EUR';
+  const error = el('p', {className:'error', role:'alert'});
+  const form = el('form', {className:'add'}, el('div', {className:'pair'},
+      el('label', {}, el('span', {textContent:t('Amount of cash')}), amount), el('label', {}, el('span', {textContent:t('Currency')}), currency)),
+    el('button', {type:'submit', textContent:t('Add cash')}), error);
+  form.onsubmit = e => {
+    e.preventDefault();
+    const a = parseNumber(amount.value), cur = currency.value;
+    if (!rate(cur)) return error.textContent = t('That exchange rate is not available right now. Please use USD.');
+    if (!a) return error.textContent = t('Enter positive numbers without thousands separators, for example 1000 or 12,50.');
+    const list = getHoldings(), i = list.findIndex(h => h.kind === 'cash' && h.currency === cur);
+    saveHoldings(i < 0 ? [...list, {kind:'cash', ticker:'Cash', currency:cur, buy:1, shares:a, price:1}] : list.map((h, j) => j === i ? {...h, shares:h.shares + a} : h));
+    render();
+  };
+  return el('details', {className:'card'}, el('summary', {textContent:t('Add cash')}), form);
+}
+
+function cashRow(r, holdings, i) {
+  const amount = el('input', {inputMode:'decimal', value:String(+r.shares.toFixed(2)), ariaLabel:t('Amount of cash in {cur}', {cur:r.currency})});
+  amount.onchange = () => {
+    const a = parseNumber(amount.value);
+    if (!a) return amount.setAttribute('aria-invalid', true);
+    saveHoldings(holdings.map((h, j) => j === i ? {...h, shares:a} : h));
+    render();
+  };
+  const remove = el('button', {type:'button', textContent:t('Remove')});
+  remove.onclick = () => { editing = null; saveHoldings(holdings.filter((_, j) => j !== i)); render(); };
+  return el('li', {className:'holding'}, el('div', {}, el('strong', {textContent:t('Cash')}), el('div', {className:'meta', textContent:r.currency})),
+    el('div', {textContent:r.value === null ? t('No price yet') : shown(r.value)}), hidden() ? el('span') : amount, el('div', {className:'buttons'}, remove));
 }
 
 function backupCard() {
   const save = el('button', {type:'button', textContent:t('Save backup')});
-  save.onclick = () => {
-    const url = URL.createObjectURL(new Blob([makeBackup(getHoldings(true), getFollows(), showCurrency(), getSold(true))], {type:'application/json'}));
-    el('a', {href:url, download:'yxwatch-backup.json'}).click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  };
+  save.onclick = () => { saveBackup(); render(); };
   const note = el('p', {className:'error', role:'alert'});
   const file = el('input', {type:'file', accept:'.json,application/json', hidden:true});
   file.onchange = async () => {
@@ -522,7 +619,7 @@ function backupCard() {
     file.value = '';
     if (!data) return note.textContent = t('That file is not a YXWatch backup.');
     if (getHoldings().length && !confirm(t('Replace the portfolio and followed stocks in this browser with the backup?'))) return;
-    saveHoldings(data.holdings, true); saveSold(data.sold, true); saveFollows(data.follows); render();
+    saveHoldings(data.holdings, true); saveSold(data.sold, true); saveFollows(data.follows); write('yx.backup', isoToday()); render();
   };
   const load = el('button', {type:'button', textContent:t('Restore backup')});
   load.onclick = () => file.click();
@@ -628,10 +725,12 @@ function portfolio(arg) {
   if (!practising() && complete(s, today)) saveHistory(points = addPoint(points, {d:today, v:Math.round(s.value * 100) / 100, c:Math.round(s.cost * 100) / 100}));
   const income = yearlyDividends(s.rows, x => dividendOf(companies.find(c => c.ticker === x))?.dps);
   addForm ??= buildForm();
+  if (toAdd) { addForm.choose(toAdd); toAdd = null; showForm = true; }
   needRates(holdings);
   const cards = ui(), saveAll = next => { editing = null; saveHoldings(next); render(); };
 
   const row = (r, i) => {
+    if (r.kind === 'cash') return cashRow(r, holdings, i);
     const cur = r.currency ?? 'USD';
     let priceBox;
     if (r.kind !== 'crypto' && !r.quote) {
@@ -678,27 +777,28 @@ function portfolio(arg) {
     el('h1', {textContent:'Portfolio'}),
     el('nav', {className:'tabs'}, ...TABS.map(([id, label]) => el('a', {href:id ? `#/portfolio/${id}` : '#/portfolio', className:id === tab ? 'on' : '', textContent:t(label)}))),
     practising() ? practiceSwitch(ui()) : null,
-    s.percent === null ? null : el('p', {className:'total'}, `${shown(s.value)} `, signed(s.gain, s.percent)),
+    s.value ? el('p', {className:'total'}, `${shown(s.value)} `, s.percent === null ? null : signed(s.gain, s.percent)) : null,
+    backupReminder(),
     ...splitCards(cards, holdings, splits, today, saveAll),
     s.rows.length && tab !== 'tools' ? currencyPicker() : null,
     s.rows.length && tab !== 'tools' ? hideButton() : null,
     quoteError ? el('p', {className:'error', textContent:quoteError === 'key' ? t('Finnhub did not accept the key. Remove it and paste it again.') : quoteError === 'limit' ? t('Finnhub’s limit is reached. Wait a minute and reload.') : t('Stock prices could not be loaded. Reload to try again.')}) : null,
     coinError ? el('p', {className:'error', textContent:t('Crypto prices could not be loaded. Wait a minute and reload.')}) : null,
-    s.unpriced && s.percent !== null ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
+    s.unpriced && s.value ? el('p', {className:'meta', textContent:t('Total leaves out {n} without a price.', {n:s.unpriced})}) : null,
     ...on('',
       ...noteCards(cards, holdings, h => h.kind ? null : resultsOf(companies.find(c => c.ticker === h.ticker)), today, saveAll),
       s.percent === null ? null : el('p', {className:'meta', textContent:t('Change since you bought. Totals are in {cur}, at the latest ECB rates ({date}), so past exchange rate changes are not shown.', {cur:showCurrency(), date:fx?.date ?? '–'})}),
       periods.length ? el('div', {className:'periods'}, ...periods.map(([label, p]) => el('div', {className:'card'}, el('div', {className:'meta', textContent:t(label)}), signed(p.gain, p.percent)))) : null,
       periods.length ? el('p', {className:'meta', textContent:t('Past day covers prices that load by themselves. Week, month and year cover crypto only. These follow dollar prices and show how what you hold now moved, even if you bought it later.')}) : null,
       s.rows.length && !practising() ? el('h2', {textContent:t('Over time')}) : null, practising() ? null : s.rows.length && (points.length || complete(s, today)) ? historyCard(points) : s.rows.length ? el('p', {className:'meta', textContent:t('A point is saved on days when every holding has a price.')}) : null,
-      fxSummary(cards, s.rows, showCurrency(), past, ratesNow()),
-      benchmarkCard(cards, s.rows, benchmark, past),
+      fxSummary(cards, s.rows.filter(r => r.kind !== 'cash'), showCurrency(), past, ratesNow()),
+      benchmarkCard(cards, s.rows.filter(r => r.kind !== 'cash'), benchmark, past),
       s.rows.length ? crowded(cards, s.rows) : null,
       ...breakdown(s.rows)),
     ...on('holdings',
       s.rows.length ? el('ul', {className:'list'}, ...s.rows.map(row)) : el('p', {className:'empty', textContent:t('Nothing here yet. Add your first holding below.')}),
       income.count ? el('p', {}, t('Dividends: about {sum} a year, going by what these companies declared in their last full year. Funds are not counted.', {sum:shown(income.total)})) : null,
-      el('h2', {textContent:t('Add a holding')}), addForm,
+      el('h2', {textContent:t('Add a holding')}), addForm, cashForm(),
       practising() ? null : practiceSwitch(ui()),
       ...holdingTools(ui())),
     ...on('tools',
@@ -726,15 +826,12 @@ async function render() {
   const nodes = page === 'etfs' ? etfList() : page === 'etf' ? await etf(decode(arg)) : page === 'stock' ? await stock(decode(arg)) : page === 'following' ? await following()
     : page === 'discover' ? await discover(ui(), arg) : page === 'today' ? await today() : page === 'shared' ? sharedList(decode(arg))
     : page === 'compare' ? versus(decode(arg), decode(location.hash.split('/')[3] ?? '')) : page === 'portfolio' ? portfolio(arg) : page === 'privacy' ? privacy()
-    : [el('h1', {textContent:t('Market news')}), news.updated ? el('p', {className:'meta', textContent:t('Updated {when}', {when:when(news.updated)})}) : null,
-       mutedList(),
-       newsList(news.items, t('No market headlines right now.')),
-       el('h2', {textContent:t('Latest company filings')}),
-       filingList(latest.items.map(f => ({...f, prefix:`${f.ticker} · ${f.name}: `})))];
+    : page === 'guide' ? [el('h1', {textContent:t('How it works')}), guideCard(true)] : market();
   if (mine !== turn) return;
   const typing = view.contains(document.activeElement) ? document.activeElement : null;
   view.replaceChildren(...nodes.filter(Boolean));
   if (typing?.isConnected) typing.focus();
+  if (showForm && addForm?.isConnected) { showForm = false; addForm.scrollIntoView(); }
   document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === (page === 'etf' ? 'etfs' : page === 'today' ? 'discover' : page || 'market')));
 }
 

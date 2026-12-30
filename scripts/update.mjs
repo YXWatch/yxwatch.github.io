@@ -74,14 +74,16 @@ export async function run({fetchImpl = fetch, outDir, contact, previousBase, lim
   const cutoff = new Date(now - KEEP_MS).toISOString();
   const headlines = async (file, found, clean, keep) => {
     const seen = new Set();
-    const list = [...parseArticles(found), ...((await previous(file))?.items ?? [])]
+    const last = await previous(file);
+    const list = [...parseArticles(found), ...(last?.items ?? [])]
       .filter(a => a.time >= cutoff && !seen.has(a.title.toLowerCase()) && seen.add(a.title.toLowerCase()))
       .sort((a, b) => b.time.localeCompare(a.time))
       .slice(0, 200)
       .map(a => ({...a, title:clean(a.title)}))
       .map(a => ({...a, tickers:tagTickers(a.title, top)}))
       .filter(keep);
-    await save(file, {updated:now.toISOString(), items:list});
+    // "updated" is when the source last answered, so the site can say when headlines are old.
+    await save(file, {updated:found ? now.toISOString() : last?.updated ?? now.toISOString(), items:list});
     return list;
   };
   const items = await headlines('news.json', await search('sourcelang:english sourcecountry:US'), cleanTitle, isMarketNews);

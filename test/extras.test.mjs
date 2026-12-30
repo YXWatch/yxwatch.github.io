@@ -41,3 +41,29 @@ test('German headlines: market news kept, tips dropped, numbers joined', () => {
   assert.ok(!ok('Apple-Aktie: So viel hätte ein Investment eingebracht'));
   assert.equal(cleanTitleDe('DAX legt 1 , 5 % zu'), 'DAX legt 1,5% zu');
 });
+
+test('backup reminder: never saved or a month old, unless put off', async () => {
+  const {backupDue} = await import('../site/yours.js');
+  assert.ok(backupDue(null, null, '2026-12-30'));
+  assert.ok(!backupDue('2026-12-10', null, '2026-12-30'));
+  assert.ok(backupDue('2026-11-30', null, '2026-12-30'));
+  assert.ok(!backupDue(null, '2026-12-20', '2026-12-30'));
+  assert.ok(backupDue(null, '2026-12-16', '2026-12-30'));
+});
+
+test('cash counts in the total but not in the percentage gain', async () => {
+  const {summarize, allocation} = await import('../site/portfolio.js');
+  const {concentration, indexCompare} = await import('../site/yours.js');
+  const {isHolding} = await import('../site/store.js');
+  const cash = {kind:'cash', ticker:'Cash', currency:'EUR', buy:1, shares:1000, price:1};
+  assert.ok(isHolding(cash));
+  const s = summarize([{ticker:'A', buy:100, shares:1, price:150}, cash], {fx:2});
+  assert.equal(s.value, 2150);
+  assert.equal(s.gain, 50);
+  assert.equal(s.percent, 50);
+  assert.equal(summarize([cash], {fx:2}).percent, null);
+  assert.deepEqual(allocation(s.rows).sectors[0].label, 'Cash');
+  assert.deepEqual(allocation(s.rows).countries[0].label, 'Cash');
+  const c = concentration(s.rows, {}, []);
+  assert.ok(![...c.companies.map(x => x.name), ...c.sectors.map(x => x.label)].includes('Cash'));
+});

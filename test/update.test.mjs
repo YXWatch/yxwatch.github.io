@@ -87,3 +87,11 @@ test('writes German headlines to their own file', async () => {
   assert.equal((await read(outDir,'news-de.json')).items[0].title, 'DAX steigt deutlich');
   assert.equal((await read(outDir,'news.json')).items[0].title, 'Apple rises');
 });
+
+test('a refused news search does not claim the headlines are new', async () => {
+  const outDir = await dir();
+  const old = {updated:'2026-12-27T01:00:00.000Z', items:[{url:'https://a.com/o', title:'Apple old', source:'a.com', time:'2026-12-27T01:00:00Z'}]};
+  const fetchImpl = async u => u.includes('company_tickers') ? ok(companies) : u.includes('gdelt') ? {ok:false, status:429} : u.endsWith('news.json') ? ok(old) : ok(filings);
+  await run({...base, fetchImpl, outDir, now:new Date('2026-12-27T12:00:00Z'), previousBase:'https://site.test'});
+  assert.equal((await read(outDir,'news.json')).updated, old.updated);
+});

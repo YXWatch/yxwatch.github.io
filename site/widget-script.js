@@ -46,7 +46,7 @@ async function load(holdings) {
     const price = q ? q.price : h.kind === 'crypto' ? null : h.price && rate ? h.price * rate : null;
     const cost = rate ? h.buy * h.shares * rate : null;
     const value = price && cost !== null ? price * h.shares : null;
-    return {name:h.ticker, value, cost, day:q && typeof q.day === 'number' && q.day > -100 ? q.day : null};
+    return {name:h.ticker, cash:h.kind === 'cash', value, cost, day:q && typeof q.day === 'number' && q.day > -100 ? q.day : null};
   });
   const priced = rows.filter(r => r.value !== null), moved = priced.filter(r => r.day !== null);
   const sum = (list, f) => list.reduce((s, r) => s + f(r), 0);
@@ -54,7 +54,7 @@ async function load(holdings) {
   const before = sum(moved, r => r.value / (1 + r.day / 100));
   return {
     show, per:rateOf(show),
-    value:priced.length ? value : null, gain:value - cost, percent:cost ? (value - cost) / cost * 100 : null,
+    value:priced.length ? value : null, gain:value - cost, percent:cost - sum(priced, r => r.cash ? r.cost : 0) ? (value - cost) / (cost - sum(priced, r => r.cash ? r.cost : 0)) * 100 : null,
     day:moved.length ? (sum(moved, r => r.value) / before - 1) * 100 : null,
     movers:moved.sort((a, b) => Math.abs(b.day) - Math.abs(a.day)),
     unpriced:rows.length - priced.length, notes:[...new Set(notes)]
