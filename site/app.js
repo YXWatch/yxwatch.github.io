@@ -80,7 +80,7 @@ function chart(ticker, extra = {}) {
     holder.append(s);
     box.replaceChildren(holder);
   };
-  box.append(b, el('p', {className:'meta', textContent:t('Loading the chart connects your browser to TradingView. Data is delayed.')}));
+  box.append(b, el('p', {className:'meta'}, t('Loading the chart connects your browser to TradingView, which may store cookies. Data is delayed.'), ' ', el('a', {href:'#/privacy', textContent:t('Privacy')})));
   return box;
 }
 
@@ -811,11 +811,25 @@ function portfolio(arg) {
 }
 
 const privacy = () => [el('h1', {textContent:t('Privacy')}),
-  el('p', {textContent:t('YXWatch is invite only. Signing in with your code sets one cookie that keeps you signed in. Your followed stocks and holdings are saved in this browser only.') }),
-  el('p', {textContent:t('When you search or hold crypto in the portfolio, your browser asks CoinGecko for coins and prices, so CoinGecko receives your IP address.')}),
-  el('p', {textContent:t('If you add a Finnhub key, your browser asks Finnhub for the prices of what you hold, so Finnhub receives your IP address, your key and those ticker symbols.')}),
-  el('p', {textContent:t('If you turn on notifications, the server stores your device’s notification address, your followed and held tickers (not amounts or prices) and your watch words. Turning them off deletes these. Your phone’s maker delivers the notifications.')}),
-  el('p', {textContent:t('The site is hosted by Cloudflare, so Cloudflare receives your IP address when you visit. TradingView receives it only if you load a chart.')})];
+  el('h2', {textContent:t('Who runs this site')}),
+  el('p', {textContent:t('YXWatch is a private project without ads or tracking. For privacy questions, ask the person who invited you.')}),
+  el('h2', {textContent:t('Visiting the site')}),
+  el('p', {textContent:t('The site is hosted by Cloudflare. To deliver pages and block attacks, Cloudflare processes your IP address, the time, the page you ask for and details of your browser. The legal basis is our interest in running a safe website (Art. 6(1)(f) GDPR). Cloudflare is a US company certified under the EU-US Data Privacy Framework.')}),
+  el('p', {textContent:t('Signing in with your invite code sets one cookie that keeps you signed in for up to a year. It is needed for the site to work (§ 25(2) TDDDG).')}),
+  el('h2', {textContent:t('What stays on your device')}),
+  el('p', {textContent:t('Your followed stocks, holdings, sales, notes, settings and Finnhub key are saved in this browser only, and a copy of the site is kept so it opens offline. We never receive your amounts or prices. You can delete all of it by clearing this site’s data in your browser. A backup file you save stays wherever you put it.')}),
+  el('h2', {textContent:t('Services your browser contacts')}),
+  el('p', {textContent:t('Crypto: when you search or hold crypto, your browser asks CoinGecko for coins and prices. CoinGecko receives your IP address and which coins you ask about.')}),
+  el('p', {textContent:t('Stock prices: only if you add your own Finnhub key. Finnhub then receives your IP address, your key and the ticker symbols you look up or hold.')}),
+  el('p', {textContent:t('Charts: only when you press “Load price chart”. TradingView then receives your IP address and the symbol, and may store cookies under its own privacy policy. Loading the chart is your consent (Art. 6(1)(a) GDPR, § 25(1) TDDDG). Reload the page to remove it.')}),
+  el('p', {textContent:t('These companies may process data outside the EU, for example in the US or Singapore. Links to news, filings and other websites lead away from YXWatch, and their own privacy rules apply there.')}),
+  el('h2', {textContent:t('Notifications')}),
+  el('p', {textContent:t('Only if you turn them on. The server then stores your device’s notification address, language, followed and held tickers (not amounts or prices), watch words, whether you want the briefing, and which notices you already got. The latest message is kept for one day. Turning notifications off deletes all of this. Your browser or phone maker (such as Apple, Google, Mozilla or Microsoft) delivers the notice. The legal basis is your consent (Art. 6(1)(a) GDPR).')}),
+  el('h2', {textContent:t('iPhone widget')}),
+  el('p', {textContent:t('The widget keeps your invite code, Finnhub key and holdings in your iPhone’s Keychain. It asks this site, Finnhub and CoinGecko for data, so each receives your IP address.')}),
+  el('h2', {textContent:t('Your rights')}),
+  el('p', {textContent:t('You can ask for access to your data, have it corrected or deleted, limit its use, get a copy, object to use based on our interests, and withdraw a consent at any time. You can also complain to a data protection authority, for example the one in your German state. There is no automated decision-making.')}),
+  el('p', {textContent:t('Last updated: 31 December 2026.')})];
 
 let turn = 0;
 // A mistyped link must not break the page.
